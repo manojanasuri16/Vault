@@ -1,19 +1,23 @@
 # Vault
 
-An Android app for keeping important documents: government IDs, bank passbooks, credit cards, certificates, EPFO and loan papers, rental agreements, passport photos.
+An Android app for keeping important documents (IDs, bank and card papers, certificates, offer letters, payslips) encrypted on your phone, with an optional backup to your own Telegram account.
 
-- **Encrypted on the phone.** Every file and the list of documents are sealed with AES-256-GCM. The key is unlocked by your vault password (PBKDF2-SHA256) or your fingerprint. If you forget the password, the documents can't be opened.
-- **Wallet:** pin key IDs and cards as stacked cards; tap to see the full number and copy it.
-- **Folders:** nine to start with (Government IDs, Bank & passbooks, Credit cards, Education, EPFO, Loans, Rent & property, Photos, Other). Add, rename, recolour, reorder or delete your own.
-- **Due:** passport, licence, agreements and cards with an expiry date, soonest first.
-- **Share or save a copy** of any document; the original stays sealed.
-- Locks itself after a minute in the background, blocks screenshots, and is excluded from Android backup.
+- **Encrypted on the phone.** Every file, note and the document list are sealed with AES-256-GCM, unlocked by your vault password or fingerprint.
+- **Recovery key.** A 24-character key that opens your vault if you forget the password. Nobody else, not even the app's maker, can reset it.
+- **Telegram backup and restore.** Encrypted copies go to a private channel in your own Telegram account. A new phone can restore everything from there. Shows what's backed up, uploading, or only in the cloud.
+- **Folders and subfolders.** Five to start with (IDs, Bank & cards, Education, Work, Other), nested as deep as you like (for example Work › Bosch › Payslips), shown as colour cards.
+- **Scan documents** with the camera: edge detection, cropping and several pages in one PDF.
+- **Any file type.** PDFs and photos open in a full-screen viewer with pinch-to-zoom. Other files open in an app of your choice.
+- **Notes.** A note on any document, or a note on its own.
+- **Wallet.** Pin IDs and cards as a card stack. Tap one to see the number, copy it, or open the file.
+- **Expiry reminders.** A notification 30 days, 7 days and on the day a passport, licence or card expires, plus an "Expiring soon" list.
+- **Locks itself** as soon as you leave the app (or after 1 or 5 minutes), blocks screenshots, and works with your password manager's autofill.
 
-Storage is on the phone for now. Sync through your own Telegram account is planned.
+No ads, no accounts, no tracking.
 
 ## Install
 
-Download the latest `Vault-X.Y.Z.apk` from [Releases](../../releases) on your phone and open it. Android 10 or newer.
+Get it from [AppDrop](https://appdrop-store.vercel.app/app/vault) (updates itself), or download the latest `Vault-X.Y.Z.apk` from [Releases](../../releases). Android 10 or newer.
 
 ## Build
 

@@ -303,6 +303,8 @@ fun SettingsScreen(nav: Nav, act: FragmentActivity) {
         Group {
             val v = remember { runCatching { act.packageManager.getPackageInfo(act.packageName, 0).versionName }.getOrNull() ?: "" }
             Cell("Version", icon = Icons.Rounded.Info, iconColor = Color(0xFF8E8E93), divider = false, trail = { Text(v, style = Apple.type.body, color = Apple.colors.secondaryLabel) })
+            Cell("Check for updates", icon = Icons.Rounded.SystemUpdate, iconColor = Color(0xFF1F8A3B), chevron = true) { com.vault.docs.AutoLock.away(); com.vault.docs.appdrop.AppDropUpdater.check(act, force = true) }
+            Cell("Send feedback", icon = Icons.Rounded.Feedback, iconColor = Color(0xFF007AFF), chevron = true) { com.vault.docs.AutoLock.away(); com.vault.docs.appdrop.AppDropUpdater.openFeedback(act) }
         }
         BottomSpace()
     }

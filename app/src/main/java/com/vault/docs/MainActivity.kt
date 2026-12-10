@@ -24,6 +24,7 @@ class MainActivity : FragmentActivity() {
         // No screenshots, and a blank card in Recents (debug builds allow them, for testing).
         if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
+        com.vault.docs.appdrop.AppDropUpdater.init(application, "https://appdrop-store.vercel.app", "vault")
         Vault.init(this)
         Sync.init(this)
         Vault.onChange = { Sync.schedule() }
@@ -40,6 +41,8 @@ class MainActivity : FragmentActivity() {
         }
         setContent { VaultTheme(Appearance(mode = "light", color = "green")) { Root(this) } }
     }
+
+    override fun onResume() { super.onResume(); com.vault.docs.appdrop.AppDropUpdater.check(this) }
 }
 
 /**
