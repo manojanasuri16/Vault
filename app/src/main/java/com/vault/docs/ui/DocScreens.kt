@@ -45,6 +45,7 @@ import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import com.vault.docs.data.Doc
 import com.vault.docs.data.Vault
+import com.vault.docs.data.isNote
 import com.vault.docs.shareDir
 import com.vault.docs.ui.theme.Apple
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +85,7 @@ fun copySensitive(ctx: Context, label: String, text: String) {
 fun DocScreen(nav: Nav, id: String, act: FragmentActivity) {
     val d = vaultData()
     val doc = d.docs.firstOrNull { it.id == id } ?: return LaunchedEffect(Unit) { nav.back() }
+    if (doc.isNote) { NoteScreen(nav, id); return }
     val folder = d.folders.firstOrNull { it.id == doc.folderId }
     var img by remember(doc.blob) { mutableStateOf<Bitmap?>(null) }
     var pages by remember(doc.blob) { mutableIntStateOf(0) }
@@ -111,6 +113,7 @@ fun DocScreen(nav: Nav, id: String, act: FragmentActivity) {
                 else Text("No preview", color = Apple.colors.secondaryLabel)
             if (pages > 1) Box(Modifier.align(Alignment.BottomEnd).padding(10.dp)) { Pill("$pages pages", Color.White, Color(0xFF101114)) }
         }
+        NoteBox(doc) { nav.go(Route.NoteR(doc.id)) }
         Section("Details")
         Group {
             var first = true

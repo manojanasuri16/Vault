@@ -1,5 +1,8 @@
 package com.vault.docs.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentType
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -145,12 +148,15 @@ fun BigButton(text: String, modifier: Modifier = Modifier, filled: Boolean = tru
 
 /** A white rounded text field. */
 @Composable
-fun Field(value: String, onChange: (String) -> Unit, placeholder: String, password: Boolean = false, number: Boolean = false, phone: Boolean = false, padded: Boolean = true) {
+fun Field(value: String, onChange: (String) -> Unit, placeholder: String, password: Boolean = false, number: Boolean = false, phone: Boolean = false, padded: Boolean = true,
+          /** Tells the system's password manager what this field is (it then offers to fill or save). */
+          autofill: androidx.compose.ui.autofill.ContentType? = null, mono: Boolean = false) {
     Box(Modifier.then(if (padded) Modifier.padding(horizontal = 16.dp) else Modifier).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Apple.colors.cell).padding(horizontal = 16.dp, vertical = 15.dp)) {
         if (value.isEmpty()) Text(placeholder, style = Apple.type.body, color = Apple.colors.tertiaryLabel)
         BasicTextField(
-            value, onChange, singleLine = true, textStyle = Apple.type.body.copy(color = Apple.colors.label),
-            cursorBrush = SolidColor(Apple.colors.accent), modifier = Modifier.fillMaxWidth(),
+            value, onChange, singleLine = true, textStyle = Apple.type.body.copy(color = Apple.colors.label, fontFamily = if (mono) androidx.compose.ui.text.font.FontFamily.Monospace else Apple.type.body.fontFamily),
+            cursorBrush = SolidColor(Apple.colors.accent),
+            modifier = Modifier.fillMaxWidth().then(if (autofill != null) Modifier.androidx_semantics(autofill) else Modifier),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else if (phone) KeyboardType.Phone else if (number) KeyboardType.Number else KeyboardType.Text),
         )
@@ -182,3 +188,6 @@ fun Page(top: @Composable () -> Unit, ime: Boolean = false, content: @Composable
 
 /** Wallet cards use deeper shades of the folder colour, like Balance's solid cards. */
 fun cardColor(folderColor: Long, depth: Float = 0.45f): Color = Color(ColorUtils.blendARGB(folderColor.toInt(), 0xFF101114.toInt(), depth))
+
+private fun Modifier.androidx_semantics(t: androidx.compose.ui.autofill.ContentType) =
+    this.then(Modifier.semantics { contentType = t })

@@ -10,7 +10,11 @@ import java.io.File
 import java.util.UUID
 
 @Serializable
-private data class KeyFile(val salt: String, val iterations: Int, val wrapped: String)
+private data class KeyFile(
+    val salt: String, val iterations: Int, val wrapped: String,
+    /** The same data key, wrapped by the recovery key instead of the password. Empty until one is made. */
+    val rSalt: String = "", val rWrapped: String = "",
+)
 
 /**
  * The vault: the sealed index (folders + document records) and the sealed files in [BlobStore].
@@ -46,10 +50,17 @@ object Vault {
         _unlocked.value = true
     }
 
+    private fun readKeyFile(): KeyFile? = runCatching { json.decodeFromString(KeyFile.serializer(), keyFile.readText()) }.getOrNull()
+
     private fun writeKeyFile(password: CharArray, dataKey: ByteArray) {
         val salt = Crypto.random(16)
         val kek = Crypto.deriveKey(password, salt)
-        val kf = KeyFile(b64(salt), Crypto.ITERATIONS, b64(Crypto.seal(kek, dataKey)))
+        val old = readKeyFile()
+        val kf = KeyFile(b64(salt), Crypto.ITERATIONS, b64(Crypto.seal(kek, dataKey)), old?.rSalt ?: "", old?.rWrapped ?: "")
+        writeKf(kf)
+    }
+
+    private fun writeKf(kf: KeyFile) {
         val tmp = File(dir, "key.json.tmp"); tmp.writeText(json.encodeToString(KeyFile.serializer(), kf)); tmp.renameTo(keyFile)
     }
 
@@ -68,6 +79,37 @@ object Vault {
     fun unlockWithKey(dataKey: ByteArray): Boolean {
         val d = runCatching { if (indexFile.exists()) json.decodeFromString(VaultData.serializer(), String(Crypto.open(dataKey, indexFile.readBytes()))) else VaultData() }.getOrNull() ?: return false
         key = dataKey; _data.value = d; _unlocked.value = true
+        return true
+    }
+
+    // ---- recovery key ----
+    val hasRecovery get() = readKeyFile()?.rWrapped?.isNotEmpty() == true
+
+    /** Makes a new recovery key (replacing any old one) and returns it, formatted XXXX-XXXX-… */
+    fun newRecoveryKey(): String {
+        val k = key ?: error("locked")
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   // no 0/O, 1/I
+        val raw = Crypto.random(24).map { alphabet[(it.toInt() and 0xFF) % 32] }.joinToString("")
+        val salt = Crypto.random(16)
+        val kf = readKeyFile() ?: error("no key file")
+        writeKf(kf.copy(rSalt = b64(salt), rWrapped = b64(Crypto.seal(Crypto.deriveKey(raw.toCharArray(), salt), k))))
+        onChange()
+        return raw.chunked(4).joinToString("-")
+    }
+
+    /** Forgot password: open with the recovery key, then set [newPassword]. False if the key is wrong. */
+    fun resetWithRecovery(recovery: String, newPassword: CharArray): Boolean {
+        val kf = readKeyFile()?.takeIf { it.rWrapped.isNotEmpty() } ?: return false
+        val clean = recovery.uppercase().filter { it.isLetterOrDigit() }
+        val dk = runCatching { Crypto.open(Crypto.deriveKey(clean.toCharArray(), unb64(kf.rSalt)), unb64(kf.rWrapped)) }.getOrNull() ?: return false
+        return resetWithKey(dk, newPassword)
+    }
+
+    /** Forgot password via a key recovered another way (fingerprint). */
+    fun resetWithKey(dataKey: ByteArray, newPassword: CharArray): Boolean {
+        if (!unlockWithKey(dataKey)) return false
+        writeKeyFile(newPassword, dataKey)
+        onChange()
         return true
     }
 
@@ -153,6 +195,13 @@ object Vault {
         val blob = "b" + UUID.randomUUID().toString().replace("-", "")
         store.put(blob, Crypto.seal(k, bytes))
         val d = doc.copy(id = newId(), blob = blob, size = bytes.size.toLong(), added = System.currentTimeMillis())
+        edit { it.copy(docs = it.docs + d) }
+        return d
+    }
+
+    /** A new empty note in [folderId]. */
+    fun addNote(folderId: String): Doc {
+        val d = Doc(id = newId(), folderId = folderId, name = "", kind = "note", added = System.currentTimeMillis())
         edit { it.copy(docs = it.docs + d) }
         return d
     }

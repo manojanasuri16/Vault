@@ -19,6 +19,8 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Settings
@@ -54,6 +56,8 @@ sealed interface Route {
     data class DocR(val id: String) : Route
     data object Folders : Route
     data object Sync : Route
+    data class NoteR(val id: String) : Route
+    data object Recovery : Route
     data class EditFolder(val id: String?) : Route
     /** New doc from picked file ([uri]) or editing an existing one ([id]). */
     data class EditDoc(val id: String?, val uri: Uri?, val folderId: String?) : Route
@@ -72,13 +76,21 @@ fun Root(act: FragmentActivity) {
     val unlocked by Vault.unlocked.collectAsStateWithLifecycle()
     var setUp by remember { mutableStateOf(Vault.isSetUp) }
     var restoring by remember { mutableStateOf(false) }
+    // Ask for a recovery key once per unlock when the vault has none (new vaults can't skip).
+    var askRecovery by remember { mutableStateOf<Boolean?>(null) }
+    val prefs = remember { act.getSharedPreferences("vault", 0) }
     LaunchedEffect(unlocked) {
-        if (unlocked) { setUp = true; com.vault.docs.sync.Sync.schedule(0) } else shareDir(act.cacheDir).listFiles()?.forEach { it.delete() }
+        if (unlocked) {
+            askRecovery = if (Vault.hasRecovery || prefs.getBoolean("recoverySkipped", false)) null else !setUp
+            setUp = true; com.vault.docs.sync.Sync.schedule(0)
+        } else shareDir(act.cacheDir).listFiles()?.forEach { it.delete() }
     }
     when {
         !setUp && restoring -> { BackHandler { restoring = false }; RestoreScreen({ restoring = false }) { setUp = Vault.isSetUp; restoring = false } }
         !setUp -> SetupScreen(onRestore = if (com.vault.docs.sync.Tg.configured) ({ restoring = true }) else null)
-        !unlocked -> UnlockScreen(if (Bio.enabled(act)) ({ Bio.unlock(act) }) else null)
+        !unlocked -> UnlockScreen(act, if (Bio.enabled(act)) ({ Bio.unlock(act) }) else null)
+        askRecovery != null -> RecoveryKeyScreen(onDone = { askRecovery = null },
+            onSkip = if (askRecovery == false) ({ prefs.edit().putBoolean("recoverySkipped", true).apply(); askRecovery = null }) else null)
         else -> Main(act)
     }
 }
@@ -107,6 +119,8 @@ private fun Main(act: FragmentActivity) {
                     is Route.DocR -> DocScreen(nav, r.id, act)
                     Route.Folders -> FoldersScreen(nav)
                     Route.Sync -> SyncScreen(nav)
+                    is Route.NoteR -> NoteScreen(nav, r.id)
+                    Route.Recovery -> RecoveryKeyScreen(onDone = { nav.back() }, onBack = { nav.back() })
                     is Route.EditFolder -> EditFolderScreen(nav, r.id)
                     is Route.EditDoc -> EditDocScreen(nav, r, act)
                 }
@@ -115,9 +129,10 @@ private fun Main(act: FragmentActivity) {
         val top = nav.top
         if (top is Route.Home) TabBar(top.tab, Modifier.align(Alignment.BottomCenter)) { nav.tab(it) }
         if ((top is Route.Home && top.tab != Tab.Settings) || top is Route.FolderR) {
-            Fab(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = if (top is Route.Home) 76.dp else 20.dp)) {
-                add((top as? Route.FolderR)?.id)
-            }
+            val folderId = (top as? Route.FolderR)?.id
+            Fab(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = if (top is Route.Home) 76.dp else 20.dp),
+                onDoc = { add(folderId) },
+                onNote = { nav.go(Route.NoteR(Vault.addNote(folderId ?: "other").id)) })
         }
     }
 }
@@ -139,9 +154,18 @@ private fun TabBar(sel: Tab, modifier: Modifier, onTab: (Tab) -> Unit) {
 }
 
 @Composable
-private fun Fab(modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.size(56.dp).shadow(8.dp, CircleShape).clip(CircleShape).background(Apple.colors.accent).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.Add, "Add document", tint = Color.White, modifier = Modifier.size(30.dp))
+private fun Fab(modifier: Modifier, onDoc: () -> Unit, onNote: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Box(Modifier.size(56.dp).shadow(8.dp, CircleShape).clip(CircleShape).background(Apple.colors.accent).clickable { open = true }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Add, "Add", tint = Color.White, modifier = Modifier.size(30.dp))
+        }
+        androidx.compose.material3.DropdownMenu(open, { open = false }, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), containerColor = Apple.colors.cell) {
+            androidx.compose.material3.DropdownMenuItem({ Text("Add document", style = Apple.type.body) }, { open = false; onDoc() },
+                leadingIcon = { Icon(Icons.Rounded.NoteAdd, null, tint = Apple.colors.accent) })
+            androidx.compose.material3.DropdownMenuItem({ Text("New note", style = Apple.type.body) }, { open = false; onNote() },
+                leadingIcon = { Icon(Icons.Rounded.StickyNote2, null, tint = NoteYellow) })
+        }
     }
 }
 

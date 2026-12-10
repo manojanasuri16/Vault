@@ -67,4 +67,13 @@ object Bio {
             runCatching { ok.doFinal(bytes, 12, bytes.size - 12) }.getOrNull()?.let { Vault.unlockWithKey(it) }
         }, {})
     }
+
+    /** Forgot password: the fingerprint gives back the data key, so a new password can be set. */
+    fun recover(act: FragmentActivity, onKey: (ByteArray) -> Unit) {
+        val bytes = file(act).takeIf { it.exists() }?.readBytes() ?: return
+        val c = runCatching {
+            Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, existingKey(), GCMParameterSpec(128, bytes, 0, 12)) }
+        }.getOrElse { return }
+        prompt(act, "Reset vault password", c, { ok -> runCatching { ok.doFinal(bytes, 12, bytes.size - 12) }.getOrNull()?.let(onKey) }, {})
+    }
 }

@@ -176,6 +176,10 @@ private fun RowScope.Stat(label: String, value: String) {
 
 @Composable
 fun DocRow(doc: Doc, color: Color, divider: Boolean, sub: String = docSub(doc), onClick: () -> Unit) {
+    if (doc.isNote) {
+        Cell(noteTitle(doc), noteSub(doc), icon = Icons.Rounded.StickyNote2, iconColor = NoteYellow, tinted = true, divider = divider, chevron = true, onClick = onClick)
+        return
+    }
     val due = dueLabel(doc)
     val (state, p) = docSync(doc)
     val note = when (state) {
@@ -186,7 +190,7 @@ fun DocRow(doc: Doc, color: Color, divider: Boolean, sub: String = docSub(doc), 
         DocSync.Fail -> "Upload failed"
         else -> null
     }
-    Cell(doc.name, note?.let { "$sub · $it" } ?: sub, icon = docGlyph(doc), iconColor = color, tinted = true, divider = divider, chevron = false,
+    Cell(doc.name, listOfNotNull(sub, note, if (doc.note.isNotBlank()) "note" else null).joinToString(" · "), icon = docGlyph(doc), iconColor = color, tinted = true, divider = divider, chevron = false,
         titleColor = if (state == DocSync.Cloud) Apple.colors.secondaryLabel else Apple.colors.label,
         trail = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -200,19 +204,26 @@ fun DocRow(doc: Doc, color: Color, divider: Boolean, sub: String = docSub(doc), 
 fun FolderScreen(nav: Nav, id: String) {
     val d = vaultData()
     val f = d.folder(id) ?: return LaunchedEffect(Unit) { nav.back() }
-    val docs = d.docs.filter { it.folderId == id }.sortedBy { it.name.lowercase() }
+    val all = d.docs.filter { it.folderId == id }
+    val notes = all.filter { it.isNote }.sortedByDescending { it.added }
+    val docs = all.filter { !it.isNote }.sortedByDescending { it.added }
     Page({ TopBar("Vault", { nav.back() }, "Edit") { nav.go(Route.EditFolder(id)) } }) {
         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Sq(glyph(f.icon), Color(f.color), 44.dp)
             Column(Modifier.padding(start = 14.dp)) {
                 Text(f.name, style = Apple.type.title1, color = Apple.colors.label)
-                Text("${plural(docs.size, "document")} · encrypted", style = Apple.type.subheadline, color = Apple.colors.secondaryLabel)
+                Text(listOfNotNull(plural(docs.size, "document"), if (notes.isNotEmpty()) plural(notes.size, "note") else null, "encrypted").joinToString(" · "), style = Apple.type.subheadline, color = Apple.colors.secondaryLabel)
             }
         }
         Spacer(Modifier.height(18.dp))
         CloudOnlyStrip(docs)
-        if (docs.isEmpty()) Empty(glyph(f.icon), "Nothing here yet", "Tap + to add a PDF or photo to ${f.name}.")
-        else Group { docs.forEachIndexed { i, doc -> DocRow(doc, Color(f.color), i > 0) { nav.go(Route.DocR(doc.id)) } } }
+        if (notes.isNotEmpty()) {
+            Section("Notes")
+            Group { notes.forEachIndexed { i, n -> DocRow(n, NoteYellow, i > 0) { nav.go(Route.NoteR(n.id)) } } }
+            if (docs.isNotEmpty()) Section("Documents")
+        }
+        if (all.isEmpty()) Empty(glyph(f.icon), "Nothing here yet", "Tap + to add a PDF, photo or note to ${f.name}.")
+        else if (docs.isNotEmpty()) Group { docs.forEachIndexed { i, doc -> DocRow(doc, Color(f.color), i > 0) { nav.go(Route.DocR(doc.id)) } } }
         BottomSpace()
     }
 }
@@ -258,6 +269,7 @@ fun SettingsScreen(nav: Nav, act: FragmentActivity) {
                 Toggle(bio) { on -> if (on) Bio.enable(act) { bio = it } else { Bio.disable(act); bio = false } }
             })
             Cell("Change vault password", icon = Icons.Rounded.Password, iconColor = Color(0xFF8E8E93), divider = Bio.available(act), chevron = true) { changing = true }
+            Cell("New recovery key", if (Vault.hasRecovery) "Replaces your old key" else "Not set up yet", icon = Icons.Rounded.Key, iconColor = Color(0xFF1F8A3B), chevron = true) { nav.go(Route.Recovery) }
             Cell("Lock now", icon = Icons.Rounded.Lock, iconColor = Color(0xFF101114)) { Vault.lock() }
         }
         Footnote("Vault locks itself after a minute in the background. Screenshots and the preview in recent apps are blocked.")

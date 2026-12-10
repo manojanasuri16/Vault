@@ -25,8 +25,12 @@ data class Doc(
     val mime: String = "",
     val size: Long = 0,
     val added: Long = 0,
-    /** Key of the encrypted file in the blob store. */
+    /** Key of the encrypted file in the blob store. Empty for notes. */
     val blob: String = "",
+    /** Free text kept with the document (or the whole content of a note). Encrypted in the index. */
+    val note: String = "",
+    /** "file" or "note" (a text-only item with no file). */
+    val kind: String = "file",
 )
 
 @Serializable
@@ -39,7 +43,7 @@ fun defaultFolders() = listOf(
     Folder("ids", "IDs", 0xFF007AFF, "badge"),
     Folder("bank", "Bank & cards", 0xFF34C759, "bank"),
     Folder("edu", "Education", 0xFFFF9500, "school"),
-    Folder("work", "Work & property", 0xFF30B0C7, "work"),
+    Folder("work", "Work", 0xFF30B0C7, "work"),
     Folder("other", "Other", 0xFF8E8E93, "folder", fixed = true),
 )
 
@@ -50,3 +54,5 @@ val FOLDER_COLORS = listOf(
 
 /** Shows only the last 4 characters: "•••• 4821". */
 fun mask(n: String): String = if (n.length <= 4) n else "•••• " + n.takeLast(4)
+
+val Doc.isNote get() = kind == "note"
