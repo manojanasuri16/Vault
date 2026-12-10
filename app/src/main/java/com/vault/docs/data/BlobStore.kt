@@ -11,6 +11,8 @@ interface BlobStore {
     fun put(key: String, sealed: ByteArray)
     fun get(key: String): ByteArray?
     fun delete(key: String)
+    /** The file on this phone, if there is one (for uploading). */
+    fun path(key: String): String? = null
 }
 
 class LocalBlobStore(private val dir: File) : BlobStore {
@@ -21,4 +23,5 @@ class LocalBlobStore(private val dir: File) : BlobStore {
     }
     override fun get(key: String): ByteArray? = f(key).takeIf { it.exists() }?.readBytes()
     override fun delete(key: String) { f(key).delete() }
+    override fun path(key: String): String? = f(key).takeIf { it.exists() }?.path
 }

@@ -36,24 +36,20 @@ data class VaultData(
 )
 
 fun defaultFolders() = listOf(
-    Folder("ids", "Government IDs", 0xFF007AFF, "🪪"),
-    Folder("bank", "Bank & passbooks", 0xFF34C759, "🏦"),
-    Folder("cards", "Credit cards", 0xFF5856D6, "💳"),
-    Folder("edu", "Education", 0xFFFF9500, "🎓"),
-    Folder("epfo", "EPFO", 0xFF30B0C7, "💼"),
-    Folder("loans", "Loans", 0xFFFF2D55, "📑"),
-    Folder("rent", "Rent & property", 0xFFA2845E, "🏠"),
-    Folder("photos", "Photos", 0xFFAF52DE, "🖼️"),
-    Folder("other", "Other", 0xFF8E8E93, "🗂️", fixed = true),
+    Folder("ids", "Government IDs", 0xFF007AFF, "badge"),
+    Folder("bank", "Bank & passbooks", 0xFF34C759, "bank"),
+    Folder("cards", "Credit cards", 0xFF5856D6, "card"),
+    Folder("edu", "Education", 0xFFFF9500, "school"),
+    Folder("epfo", "EPFO", 0xFF30B0C7, "work"),
+    Folder("loans", "Loans", 0xFFFF2D55, "loan"),
+    Folder("rent", "Rent & property", 0xFFA2845E, "home"),
+    Folder("photos", "Photos", 0xFFAF52DE, "photo"),
+    Folder("other", "Other", 0xFF8E8E93, "folder", fixed = true),
 )
 
 val FOLDER_COLORS = listOf(
     0xFF007AFF, 0xFF34C759, 0xFF5856D6, 0xFFFF9500, 0xFF30B0C7,
     0xFFFF2D55, 0xFFA2845E, 0xFFAF52DE, 0xFF8E8E93, 0xFF101114, 0xFFC93400, 0xFF1F7A5A,
-)
-val FOLDER_ICONS = listOf(
-    "🪪", "🏦", "💳", "🎓", "💼", "📑", "🏠", "🖼️", "🗂️", "🚗", "🩺", "🛡️",
-    "✈️", "🧾", "📜", "⚖️", "📱", "🔑", "👶", "💍",
 )
 
 /** Shows only the last 4 characters: "•••• 4821". */

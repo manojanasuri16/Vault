@@ -14,6 +14,9 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "0.1.0"
+        // Telegram app credentials (my.telegram.org), from ~/.gradle/gradle.properties. Without them sync is hidden.
+        buildConfigField("int", "TG_API_ID", providers.gradleProperty("VAULT_TG_API_ID").orNull ?: "0")
+        buildConfigField("String", "TG_API_HASH", "\"" + (providers.gradleProperty("VAULT_TG_API_HASH").orNull ?: "") + "\"")
     }
     signingConfigs {
         // Release key lives outside the repo (~/.config/vault/release.jks, VAULT_* in ~/.gradle/gradle.properties).
@@ -33,9 +36,13 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // TDLib is ~20 MB per ABI: phones only
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
-        debug { versionNameSuffix = "-debug" }
+        debug {
+            versionNameSuffix = "-debug"
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // phone + emulator
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -60,5 +67,6 @@ dependencies {
     implementation(libs.biometric)
     implementation(libs.fragment.ktx)
     implementation(libs.kotlinx.serialization.json)
+    implementation("com.github.tdlibx:td:1.8.56")
     testImplementation(libs.junit)
 }

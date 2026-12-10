@@ -21,7 +21,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -79,18 +88,27 @@ fun DocScreen(nav: Nav, id: String, act: FragmentActivity) {
     var img by remember(doc.blob) { mutableStateOf<Bitmap?>(null) }
     var pages by remember(doc.blob) { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf(false) }
+    // The file comes from this phone, or from Telegram the first time on a restored phone.
+    var bytes by remember(doc.blob) { mutableStateOf<ByteArray?>(null) }
+    var missing by remember(doc.blob) { mutableStateOf(false) }
     LaunchedEffect(doc.blob) {
-        withContext(Dispatchers.IO) { Vault.readDoc(doc)?.let { preview(act, doc, it) } }?.let { img = it.first; pages = it.second }
+        val b = withContext(Dispatchers.IO) { Vault.load(doc) { com.vault.docs.sync.Sync.fetch(it) } }
+        if (b == null) { missing = true; return@LaunchedEffect }
+        bytes = b
+        withContext(Dispatchers.IO) { preview(act, doc, b) }.let { img = it.first; pages = it.second }
     }
+    fun ready(): ByteArray? = bytes ?: null.also { Toast.makeText(act, if (missing) "This file isn't available" else "Still opening…", Toast.LENGTH_SHORT).show() }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(doc.mime.ifEmpty { "application/octet-stream" })) { uri ->
-        if (uri != null) Vault.readDoc(doc)?.let { b -> act.contentResolver.openOutputStream(uri)?.use { it.write(b) } }
+        if (uri != null) bytes?.let { b -> act.contentResolver.openOutputStream(uri)?.use { it.write(b) } }
     }
     Page({ TopBar(folder?.name ?: "Back", { nav.back() }, "Edit") { nav.go(Route.EditDoc(id, null, null)) } }) {
         LargeTitle(doc.name)
-        if (doc.onWallet) Box(Modifier.padding(horizontal = 16.dp)) { WalletCard(doc, cardColor(folder?.color ?: 0xFF101114), big = true) }
+        if (doc.onWallet) Box(Modifier.padding(horizontal = 16.dp)) { WalletCard(doc, folder, big = true) }
         Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 160.dp).clip(RoundedCornerShape(16.dp)).background(Apple.colors.cell), contentAlignment = Alignment.Center) {
             img?.let { Image(it.asImageBitmap(), doc.name, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth) }
-                ?: Text(if (pages == 0) "Opening…" else "No preview", color = Apple.colors.secondaryLabel)
+                ?: if (missing) Text("Not on this phone. Connect Telegram backup to download it.", color = Apple.colors.secondaryLabel, style = Apple.type.footnote, modifier = Modifier.padding(24.dp))
+                else if (bytes == null) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp, color = Apple.colors.secondaryLabel)
+                else Text("No preview", color = Apple.colors.secondaryLabel)
             if (pages > 1) Box(Modifier.align(Alignment.BottomEnd).padding(10.dp)) { Pill("$pages pages", Color.White, Color(0xFF101114)) }
         }
         Section("Details")
@@ -101,20 +119,20 @@ fun DocScreen(nav: Nav, id: String, act: FragmentActivity) {
                 Text("Copy", color = Apple.colors.accent, style = Apple.type.headline, modifier = Modifier.clickable { copySensitive(act, doc.name, doc.number) }.padding(6.dp))
             })
             expiryText(doc)?.let { Cell(it, "Expiry", divider = div(), trail = dueLabel(doc)?.let { l -> { Pill(l) } }) }
-            Cell(folder?.name ?: "Other", "Folder", icon = folder?.icon, iconColor = Color(folder?.color ?: 0xFF8E8E93), divider = div())
+            Cell(folder?.name ?: "Other", "Folder", icon = glyph(folder?.icon ?: "folder"), iconColor = Color(folder?.color ?: 0xFF8E8E93), divider = div())
             Cell(listOf(if (doc.mime.contains("pdf")) "PDF" else "Image", fmtSize(doc.size)).joinToString(" · "), "File", divider = div())
             Cell("Show on Wallet", divider = div(), trail = { Toggle(doc.onWallet) { Vault.saveDoc(doc.copy(onWallet = it)) } })
         }
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BigButton("Share", Modifier.weight(1f)) {
-                val bytes = Vault.readDoc(doc) ?: return@BigButton
+            BigButton("Share", Modifier.weight(1f), icon = Icons.Rounded.IosShare) {
+                val bytes = ready() ?: return@BigButton
                 val f = File(shareDir(act.cacheDir), fileName(doc)).apply { writeBytes(bytes) }
                 val uri = FileProvider.getUriForFile(act, "com.vault.docs.files", f)
                 act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(doc.mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share ${doc.name}"))
             }
-            BigButton("Save copy", Modifier.weight(1f), filled = false) { saver.launch(fileName(doc)) }
+            BigButton("Save copy", Modifier.weight(1f), filled = false, icon = Icons.Rounded.Download) { if (ready() != null) saver.launch(fileName(doc)) }
         }
-        Group { Cell("Delete document", titleColor = Color(0xFFD70015), divider = false) { deleting = true } }
+        Group { Cell("Delete document", icon = Icons.Rounded.Delete, iconColor = Red, titleColor = Red, divider = false) { deleting = true } }
         BottomSpace()
     }
     if (deleting) AlertDialog(
@@ -143,6 +161,7 @@ fun EditDocScreen(nav: Nav, r: Route.EditDoc, act: FragmentActivity) {
     var expiry by remember { mutableStateOf(old?.expiry ?: "") }
     var onWallet by remember { mutableStateOf(old?.onWallet ?: false) }
     var busy by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
     val expiryOk = expiry.isBlank() || runCatching { java.time.LocalDate.parse(expiry) }.isSuccess
     Page(ime = true, top = { TopBar("Cancel", { nav.back() }, if (busy) "Saving…" else "Save") {
             if (busy || name.isBlank() || !expiryOk) return@TopBar
@@ -157,19 +176,39 @@ fun EditDocScreen(nav: Nav, r: Route.EditDoc, act: FragmentActivity) {
         LargeTitle(if (old == null) "Add document" else "Edit details")
         Section("Name"); Field(name, { name = it }, "e.g. PAN card")
         Section("Number · optional"); Field(number, { number = it }, "PAN, Aadhaar, licence number…")
-        Section("Expiry · optional"); Field(expiry, { expiry = it }, "YYYY-MM-DD, e.g. 2031-06-21")
-        if (!expiryOk) Text("Use the form 2031-06-21", color = Color(0xFFD70015), style = Apple.type.footnote, modifier = Modifier.padding(horizontal = 32.dp, vertical = 4.dp))
+        Section("Expiry · optional")
+        Group {
+            Cell(fmtDate(expiry) ?: "No expiry date", icon = Icons.Rounded.Event, iconColor = Color(0xFFFF9500), divider = false,
+                titleColor = if (expiry.isBlank()) Apple.colors.secondaryLabel else Apple.colors.label,
+                trail = { if (expiry.isNotBlank()) Icon(Icons.Rounded.Close, "Clear", tint = Apple.colors.tertiaryLabel, modifier = Modifier.clip(CircleShape).clickable { expiry = "" }.padding(4.dp).size(20.dp)) }) { picking = true }
+        }
+        Footnote("Passports, licences, agreements and cards show up in Due before they expire.")
         Section("Folder")
         Group {
             d.folders.forEachIndexed { i, f ->
-                Cell(f.name, icon = f.icon, iconColor = Color(f.color), divider = i > 0,
-                    trail = { if (f.id == folderId) Text("✓", color = Apple.colors.accent, style = Apple.type.headline) }) { folderId = f.id }
+                Cell(f.name, icon = glyph(f.icon), iconColor = Color(f.color), divider = i > 0,
+                    trail = { if (f.id == folderId) Icon(Icons.Rounded.Check, null, tint = Apple.colors.accent, modifier = Modifier.size(22.dp)) }) { folderId = f.id }
             }
         }
         Section("Wallet")
         Group { Cell("Show as a card on Wallet", divider = false, trail = { Toggle(onWallet) { onWallet = it } }) }
         BottomSpace()
     }
+    if (picking) ExpiryPicker(expiry, { expiry = it; picking = false }) { picking = false }
+}
+
+/** Material date picker, returning an ISO date. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExpiryPicker(current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val utc = java.time.ZoneOffset.UTC
+    val start = runCatching { java.time.LocalDate.parse(current) }.getOrNull() ?: java.time.LocalDate.now().plusYears(1)
+    val state = rememberDatePickerState(initialSelectedDateMillis = start.atStartOfDay(utc).toInstant().toEpochMilli())
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton({ state.selectedDateMillis?.let { onPick(java.time.Instant.ofEpochMilli(it).atZone(utc).toLocalDate().toString()) } }) { Text("Set") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    ) { DatePicker(state, showModeToggle = true) }
 }
 
 @Composable

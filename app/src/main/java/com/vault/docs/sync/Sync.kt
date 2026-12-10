@@ -1,0 +1,182 @@
+package com.vault.docs.sync
+
+import android.content.Context
+import com.vault.docs.data.Vault
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.drinkless.tdlib.TdApi
+import java.io.File
+import java.security.MessageDigest
+
+sealed interface SyncStatus {
+    data object Off : SyncStatus
+    data class Working(val what: String) : SyncStatus
+    data class Done(val at: Long, val files: Int) : SyncStatus
+    data class Failed(val why: String) : SyncStatus
+}
+
+@Serializable
+private data class SyncState(
+    val chatId: Long = 0,
+    val blobs: Map<String, Long> = emptyMap(),
+    val indexMsg: Long = 0, val indexHash: String = "",
+    val keyMsg: Long = 0, val keyHash: String = "",
+)
+
+/**
+ * Mirrors the vault into a private channel in the user's own Telegram. Only sealed bytes leave the phone:
+ * one message per document file, plus the sealed index and the password-wrapped key file (each replaced when it changes).
+ * Captions carry a unique word so the messages can be found again from a new phone.
+ */
+object Sync {
+    const val TITLE = "Vault · documents"
+    private const val DESC = "Encrypted backup made by the Vault app. Please don't post, edit or delete messages here."
+    private const val TAG_INDEX = "vaultindexfile"
+    private const val TAG_KEY = "vaultkeyfile"
+    private const val TAG_BLOB = "vaultblob"
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+    private lateinit var app: Context
+    private var pending: Job? = null
+
+    private val _status = MutableStateFlow<SyncStatus>(SyncStatus.Off)
+    val status: StateFlow<SyncStatus> = _status
+
+    private val stateFile get() = File(app.filesDir, "sync.json")
+    private var st: SyncState
+        get() = runCatching { json.decodeFromString(SyncState.serializer(), stateFile.readText()) }.getOrDefault(SyncState())
+        set(v) { val t = File(app.filesDir, "sync.json.tmp"); t.writeText(json.encodeToString(SyncState.serializer(), v)); t.renameTo(stateFile) }
+
+    val enabled get() = ::app.isInitialized && stateFile.exists()
+
+    fun init(ctx: Context) {
+        app = ctx.applicationContext
+        Tg.init(app)
+        if (enabled && Tg.configured) Tg.start()
+        scope.launch { Tg.state.collect { if (it is TgState.Ready && enabled) schedule(0) } }
+    }
+
+    /** Turn sync on after logging in: remembers it, then runs. */
+    fun enable() { if (!enabled) st = SyncState(); schedule(0) }
+
+    suspend fun disable() {
+        lock.withLock { stateFile.delete(); Tg.logOut(); _status.value = SyncStatus.Off }
+    }
+
+    /** Called after every vault change: waits a moment so a burst of edits makes one sync. */
+    fun schedule(delayMs: Long = 3_000) {
+        if (!enabled) return
+        pending?.cancel()
+        pending = scope.launch { delay(delayMs); runCatching { run() } }
+    }
+
+    private suspend fun run() = lock.withLock {
+        if (Tg.state.value !is TgState.Ready || !Vault.unlocked.value) return@withLock
+        try {
+            _status.value = SyncStatus.Working("Connecting")
+            val chat = channel()
+            var s = st
+
+            // 1. key file (password-wrapped data key)
+            val key = Vault.keyFileBytes()
+            if (key != null && sha(key) != s.keyHash) {
+                _status.value = SyncStatus.Working("Saving key")
+                val m = Tg.sendDocument(chat, temp("vault-key.bin", key), "Vault key $TAG_KEY")
+                if (s.keyMsg != 0L) runCatching { Tg.call(TdApi.DeleteMessages(chat, longArrayOf(s.keyMsg), true)) }
+                s = s.copy(keyMsg = m.id, keyHash = sha(key)); st = s
+            }
+
+            // 2. document files not yet on Telegram
+            val want = Vault.data.value.docs.map { it.blob }.filter { it.isNotEmpty() }.toSet()
+            val missing = want - s.blobs.keys
+            missing.forEachIndexed { i, b ->
+                _status.value = SyncStatus.Working("Uploading ${i + 1} of ${missing.size}")
+                val found = find(chat, b)
+                val id = found?.id ?: run {
+                    val path = Vault.blobPath(b) ?: return@forEachIndexed
+                    Tg.sendDocument(chat, path, "Vault file $TAG_BLOB $b").id
+                }
+                s = s.copy(blobs = s.blobs + (b to id)); st = s
+            }
+
+            // 3. the index, after the files it points to
+            val index = Vault.indexBytes()
+            if (index != null && sha(index) != s.indexHash) {
+                _status.value = SyncStatus.Working("Saving index")
+                val m = Tg.sendDocument(chat, temp("vault-index.bin", index), "Vault index $TAG_INDEX")
+                if (s.indexMsg != 0L) runCatching { Tg.call(TdApi.DeleteMessages(chat, longArrayOf(s.indexMsg), true)) }
+                s = s.copy(indexMsg = m.id, indexHash = sha(index)); st = s
+            }
+
+            // 4. files of deleted documents
+            val gone = s.blobs.filterKeys { it !in want }
+            if (gone.isNotEmpty()) {
+                runCatching { Tg.call(TdApi.DeleteMessages(chat, gone.values.toLongArray(), true)) }
+                s = s.copy(blobs = s.blobs - gone.keys); st = s
+            }
+            _status.value = SyncStatus.Done(System.currentTimeMillis(), s.blobs.size)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            _status.value = SyncStatus.Failed(e.message ?: "Sync failed")
+        }
+    }
+
+    /** A document file that isn't on this phone (restored vault): download it from Telegram. */
+    suspend fun fetch(blob: String): ByteArray? = withContext(Dispatchers.IO) {
+        if (!enabled || Tg.state.value !is TgState.Ready) return@withContext null
+        runCatching {
+            val chat = channel()
+            val msg = st.blobs[blob]?.let { id -> runCatching { Tg.call(TdApi.GetMessage(chat, id)) }.getOrNull() } ?: find(chat, blob) ?: return@runCatching null
+            File(Tg.download(msg)).readBytes()
+        }.getOrNull()
+    }
+
+    /** New phone: finds the channel and brings back the key file and index. False if there's no backup. */
+    suspend fun restore(): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val chat = findChannel() ?: return@withLock false
+            val key = search(chat, TAG_KEY).firstOrNull() ?: return@withLock false
+            val index = search(chat, TAG_INDEX).firstOrNull()
+            val keyBytes = File(Tg.download(key)).readBytes()
+            val indexBytes = index?.let { File(Tg.download(it)).readBytes() }
+            Vault.installRestored(keyBytes, indexBytes)
+            st = SyncState(chatId = chat, keyMsg = key.id, keyHash = sha(keyBytes), indexMsg = index?.id ?: 0, indexHash = indexBytes?.let(::sha) ?: "")
+            true
+        }
+    }
+
+    // ---- channel ----
+
+    private suspend fun channel(): Long {
+        st.chatId.takeIf { it != 0L }?.let { id -> if (runCatching { Tg.call(TdApi.GetChat(id)) }.isSuccess) return id }
+        val id = findChannel() ?: Tg.call(TdApi.CreateNewSupergroupChat(TITLE, false, true, DESC, null, 0, false)).id
+        st = st.copy(chatId = id)
+        return id
+    }
+
+    private suspend fun findChannel(): Long? {
+        repeat(5) { if (runCatching { Tg.call(TdApi.LoadChats(TdApi.ChatListMain(), 200)) }.isFailure) return@repeat }
+        val ids = Tg.call(TdApi.SearchChats(TITLE, 20)).chatIds
+        return ids.firstOrNull { id ->
+            val c = Tg.call(TdApi.GetChat(id))
+            c.title == TITLE && search(id, TAG_KEY).isNotEmpty()
+        }
+    }
+
+    private suspend fun search(chat: Long, word: String): List<TdApi.Message> =
+        Tg.call(TdApi.SearchChatMessages(chat, null, word, null, 0, 0, 20, TdApi.SearchMessagesFilterDocument())).messages
+            .filter { m -> (m.content as? TdApi.MessageDocument)?.caption?.text?.contains(word) == true }
+
+    private suspend fun find(chat: Long, blob: String) = search(chat, blob).firstOrNull()
+
+    private fun temp(name: String, bytes: ByteArray): String =
+        File(File(app.cacheDir, "up").apply { mkdirs() }, name).apply { writeBytes(bytes) }.path
+
+    private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+}

@@ -79,6 +79,7 @@ object Vault {
         val kf = json.decodeFromString(KeyFile.serializer(), keyFile.readText())
         runCatching { Crypto.open(Crypto.deriveKey(old, unb64(kf.salt), kf.iterations), unb64(kf.wrapped)) }.getOrNull() ?: return false
         writeKeyFile(new, k)
+        onChange()
         return true
     }
 
@@ -94,7 +95,30 @@ object Vault {
         val tmp = File(dir, "index.bin.tmp"); tmp.writeBytes(bytes); tmp.renameTo(indexFile)
     }
 
-    private fun edit(f: (VaultData) -> VaultData) { _data.value = f(_data.value); saveIndex() }
+    /** Runs after every saved change (sync uses it). */
+    var onChange: () -> Unit = {}
+
+    private fun edit(f: (VaultData) -> VaultData) { _data.value = f(_data.value); saveIndex(); onChange() }
+
+    // ---- for sync: only sealed bytes ----
+    fun keyFileBytes(): ByteArray? = keyFile.takeIf { it.exists() }?.readBytes()
+    fun indexBytes(): ByteArray? = indexFile.takeIf { it.exists() }?.readBytes()
+    fun blobPath(blob: String): String? = store.path(blob)
+
+    /** A new phone restoring from Telegram: the password-wrapped key and the sealed index. Unlock with the password after. */
+    fun installRestored(key: ByteArray, index: ByteArray?) {
+        File(dir, "key.json.tmp").apply { writeBytes(key) }.renameTo(keyFile)
+        if (index != null) File(dir, "index.bin.tmp").apply { writeBytes(index) }.renameTo(indexFile)
+    }
+
+    /** The document's bytes, from this phone or, failing that, [fetch] (Telegram). Cached here once fetched. */
+    suspend fun load(doc: Doc, fetch: suspend (String) -> ByteArray?): ByteArray? {
+        val k = key ?: return null
+        store.get(doc.blob)?.let { return runCatching { Crypto.open(k, it) }.getOrNull() }
+        val sealed = fetch(doc.blob) ?: return null
+        store.put(doc.blob, sealed)
+        return runCatching { Crypto.open(k, sealed) }.getOrNull()
+    }
 
     // ---- folders ----
     fun saveFolder(folder: Folder) = edit { d ->

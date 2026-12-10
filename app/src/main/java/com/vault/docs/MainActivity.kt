@@ -10,6 +10,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.vault.docs.data.Vault
+import com.vault.docs.sync.Sync
 import com.vault.docs.ui.Root
 import com.vault.docs.ui.theme.Appearance
 import com.vault.docs.ui.theme.VaultTheme
@@ -22,6 +23,8 @@ class MainActivity : FragmentActivity() {
         if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         Vault.init(this)
+        Sync.init(this)
+        Vault.onChange = { Sync.schedule() }
         ProcessLifecycleOwner.get().lifecycle.addObserver(AutoLock)
         setContent { VaultTheme(Appearance(mode = "light", color = "green")) { Root(this) } }
     }
