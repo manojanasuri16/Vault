@@ -53,6 +53,7 @@ object Tg {
     val state: StateFlow<TgState> = _state
 
     private var client: Client? = null
+    @Volatile private var closed = CompletableDeferred<Unit>()
     private lateinit var app: Context
     private var lastPhone = ""
 
@@ -119,7 +120,7 @@ object Tg {
             is TdApi.AuthorizationStateWaitRegistration -> _state.value = TgState.Unsupported("This number has no Telegram account. Sign up in the Telegram app first.")
             is TdApi.AuthorizationStateWaitEmailAddress, is TdApi.AuthorizationStateWaitEmailCode ->
                 _state.value = TgState.Unsupported("Telegram wants an email login. Log in once in the Telegram app, then try again.")
-            is TdApi.AuthorizationStateClosed -> { client = null; _state.value = TgState.LoggedOut }
+            is TdApi.AuthorizationStateClosed -> { client = null; _state.value = TgState.LoggedOut; closed.complete(Unit); closed = CompletableDeferred() }
             is TdApi.AuthorizationStateLoggingOut, is TdApi.AuthorizationStateClosing -> Unit
         }
     }
@@ -139,11 +140,15 @@ object Tg {
     suspend fun sendPassword(pw: String) { call(TdApi.CheckAuthenticationPassword(pw)) }
 
     suspend fun logOut() {
+        val c = closed
         runCatching { call(TdApi.LogOut()) }
+        withTimeoutOrNull(15_000) { c.await() }   // wait for TDLib to close before wiping its files
+        client = null
         File(app.filesDir, "tdlib").deleteRecursively()
         File(app.cacheDir, "tdlib").deleteRecursively()
         File(app.filesDir, "tg.key").delete()
         _state.value = TgState.LoggedOut
+        start()   // fresh client, ready for the next login
     }
 
     /** Uploads a file as a document and waits until Telegram has it. Returns the final message. */
