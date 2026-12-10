@@ -95,6 +95,7 @@ object Tg {
     private fun onUpdate(o: TdApi.Object) {
         when (o) {
             is TdApi.UpdateAuthorizationState -> onAuth(o.authorizationState)
+            is TdApi.UpdateFile -> uploads[o.file.id]?.let { cb -> val e = o.file.expectedSize.takeIf { it > 0 } ?: o.file.size; if (e > 0) cb(o.file.remote.uploadedSize.toFloat() / e) }
             is TdApi.UpdateMessageSendSucceeded -> sending.remove(o.oldMessageId)?.complete(o.message)
             is TdApi.UpdateMessageSendFailed -> sending.remove(o.oldMessageId)?.completeExceptionally(TgError(o.error.code, o.error.message))
         }
@@ -146,12 +147,17 @@ object Tg {
     }
 
     /** Uploads a file as a document and waits until Telegram has it. Returns the final message. */
-    suspend fun sendDocument(chatId: Long, path: String, caption: String): TdApi.Message {
+    /** File id -> progress callback for uploads in flight. */
+    private val uploads = ConcurrentHashMap<Int, (Float) -> Unit>()
+
+    suspend fun sendDocument(chatId: Long, path: String, caption: String, onProgress: (Float) -> Unit = {}): TdApi.Message {
         val content = TdApi.InputMessageDocument(TdApi.InputFileLocal(path), null, true, TdApi.FormattedText(caption, arrayOf()))
         val temp = call(TdApi.SendMessage(chatId, null, null, null, null, content))
         if (temp.sendingState == null) return temp
+        val fid = (temp.content as? TdApi.MessageDocument)?.document?.document?.id
+        if (fid != null) uploads[fid] = onProgress
         val d = CompletableDeferred<TdApi.Message>().also { sending[temp.id] = it }
-        return withTimeout(30 * 60_000L) { d.await() }
+        return try { withTimeout(30 * 60_000L) { d.await() } } finally { if (fid != null) uploads.remove(fid) }
     }
 
     /** Downloads a document message's file; returns its local path. */

@@ -104,6 +104,9 @@ object Vault {
     fun keyFileBytes(): ByteArray? = keyFile.takeIf { it.exists() }?.readBytes()
     fun indexBytes(): ByteArray? = indexFile.takeIf { it.exists() }?.readBytes()
     fun blobPath(blob: String): String? = store.path(blob)
+    /** Bumps whenever a file lands on or leaves this phone, so the UI can redraw sync marks. */
+    val localTick = MutableStateFlow(0)
+    fun hasLocal(blob: String) = store.path(blob) != null
 
     /** A new phone restoring from Telegram: the password-wrapped key and the sealed index. Unlock with the password after. */
     fun installRestored(key: ByteArray, index: ByteArray?) {
@@ -116,7 +119,7 @@ object Vault {
         val k = key ?: return null
         store.get(doc.blob)?.let { return runCatching { Crypto.open(k, it) }.getOrNull() }
         val sealed = fetch(doc.blob) ?: return null
-        store.put(doc.blob, sealed)
+        store.put(doc.blob, sealed); localTick.value++
         return runCatching { Crypto.open(k, sealed) }.getOrNull()
     }
 
@@ -157,7 +160,7 @@ object Vault {
     fun saveDoc(doc: Doc) = edit { d -> d.copy(docs = d.docs.map { if (it.id == doc.id) doc else it }) }
 
     fun deleteDoc(id: String) {
-        _data.value.docs.firstOrNull { it.id == id }?.let { store.delete(it.blob) }
+        _data.value.docs.firstOrNull { it.id == id }?.let { store.delete(it.blob); localTick.value++ }
         edit { d -> d.copy(docs = d.docs.filter { it.id != id }) }
     }
 

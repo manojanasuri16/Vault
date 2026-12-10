@@ -54,7 +54,14 @@ object Sync {
     private val stateFile get() = File(app.filesDir, "sync.json")
     private var st: SyncState
         get() = runCatching { json.decodeFromString(SyncState.serializer(), stateFile.readText()) }.getOrDefault(SyncState())
-        set(v) { val t = File(app.filesDir, "sync.json.tmp"); t.writeText(json.encodeToString(SyncState.serializer(), v)); t.renameTo(stateFile) }
+        set(v) { val t = File(app.filesDir, "sync.json.tmp"); t.writeText(json.encodeToString(SyncState.serializer(), v)); t.renameTo(stateFile); remote.value = v.blobs.keys }
+
+    /** Blob keys known to be in the Telegram channel. */
+    val remote = MutableStateFlow<Set<String>>(emptySet())
+    /** Uploads in flight: blob key -> 0..1. */
+    val progress = MutableStateFlow<Map<String, Float>>(emptyMap())
+    /** Blob keys being downloaded by "Download all". */
+    val downloading = MutableStateFlow<Set<String>>(emptySet())
 
     val enabled get() = ::app.isInitialized && stateFile.exists()
     /** Observable twin of [enabled], for the UI. */
@@ -64,6 +71,7 @@ object Sync {
         app = ctx.applicationContext
         Tg.init(app)
         on.value = enabled
+        if (enabled) remote.value = st.blobs.keys
         if (enabled && Tg.configured) Tg.start()
         scope.launch { Tg.state.collect { if (it is TgState.Ready && enabled) schedule(0) } }
     }
@@ -110,7 +118,9 @@ object Sync {
                 val known = (remote ?: allBlobs(chat).also { remote = it })[b]
                 val id = known ?: run {
                     val path = Vault.blobPath(b) ?: return@forEachIndexed
-                    Tg.sendDocument(chat, path, "Vault file $TAG_BLOB $b").id
+                    progress.value = progress.value + (b to 0f)
+                    try { Tg.sendDocument(chat, path, "Vault file $TAG_BLOB $b") { p -> progress.value = progress.value + (b to p) }.id }
+                    finally { progress.value = progress.value - b }
                 }
                 s = s.copy(blobs = s.blobs + (b to id)); st = s
             }
@@ -146,6 +156,19 @@ object Sync {
             val msg = st.blobs[blob]?.let { id -> runCatching { Tg.call(TdApi.GetMessage(chat, id)) }.getOrNull() } ?: find(chat, blob) ?: return@runCatching null
             File(Tg.download(msg)).readBytes()
         }.also { if (it.getOrNull() == null) android.util.Log.w("VaultSync", "fetch: no message for $blob") }.onFailure { android.util.Log.w("VaultSync", "fetch failed", it) }.getOrNull()
+    }
+
+    /** Downloads every listed document that's only in Telegram, one at a time. */
+    fun downloadAll(docs: List<com.vault.docs.data.Doc>) {
+        val todo = docs.filter { it.blob.isNotEmpty() && !Vault.hasLocal(it.blob) && it.blob !in downloading.value }
+        if (todo.isEmpty()) return
+        downloading.value = downloading.value + todo.map { it.blob }
+        scope.launch {
+            for (d in todo) {
+                runCatching { Vault.load(d) { fetch(it) } }
+                downloading.value = downloading.value - d.blob
+            }
+        }
     }
 
     /** New phone: finds the channel and brings back the key file and index. False if there's no backup. */

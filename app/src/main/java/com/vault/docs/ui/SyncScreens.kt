@@ -7,6 +7,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -71,6 +75,7 @@ fun SyncScreen(nav: Nav) {
                 Cell(syncLine(status), icon = when (status) { is SyncStatus.Failed -> Icons.Rounded.ErrorOutline; is SyncStatus.Done -> Icons.Rounded.CloudDone; else -> Icons.Rounded.CloudUpload },
                     iconColor = if (status is SyncStatus.Failed) Red else Color(0xFF34C759), divider = false,
                     trail = { if (status is SyncStatus.Working) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Apple.colors.secondaryLabel) })
+                BackupCount()
                 Cell("Sync now", icon = Icons.Rounded.Sync, iconColor = Apple.colors.accent, titleColor = Apple.colors.accent) { Sync.schedule(0) }
             }
             Footnote("Only encrypted files leave this phone. Telegram can't read your documents or their names.")
@@ -92,6 +97,71 @@ private fun Header(icon: androidx.compose.ui.graphics.vector.ImageVector, title:
         }
         Text(title, style = Apple.type.title2, color = Apple.colors.label, modifier = Modifier.padding(top = 14.dp))
         Text(sub, style = Apple.type.subheadline, color = Apple.colors.secondaryLabel, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+// ---------------- per-document sync marks ----------------
+
+enum class DocSync { Done, Cloud, Up, Down, Wait, Fail }
+
+/** Where a document lives right now, or null when Telegram backup is off. Second value: upload progress. */
+@Composable
+fun docSync(doc: com.vault.docs.data.Doc): Pair<DocSync?, Float> {
+    val on by Sync.on.collectAsStateWithLifecycle()
+    val remote by Sync.remote.collectAsStateWithLifecycle()
+    val prog by Sync.progress.collectAsStateWithLifecycle()
+    val down by Sync.downloading.collectAsStateWithLifecycle()
+    val status by Sync.status.collectAsStateWithLifecycle()
+    val tick by com.vault.docs.data.Vault.localTick.collectAsStateWithLifecycle()
+    if (!on || doc.blob.isEmpty()) return null to 0f
+    val local = remember(doc.blob, tick) { com.vault.docs.data.Vault.hasLocal(doc.blob) }
+    return when {
+        prog[doc.blob] != null -> DocSync.Up to prog.getValue(doc.blob)
+        doc.blob in down -> DocSync.Down to 0f
+        doc.blob in remote -> (if (local) DocSync.Done else DocSync.Cloud) to 0f
+        status is SyncStatus.Failed -> DocSync.Fail to 0f
+        else -> DocSync.Wait to 0f
+    }
+}
+
+@Composable
+fun SyncMark(state: DocSync?, p: Float) {
+    when (state) {
+        null -> {}
+        DocSync.Done -> Icon(Icons.Rounded.CheckCircle, "Backed up", tint = Color(0xFF34C759), modifier = Modifier.size(21.dp))
+        DocSync.Cloud -> Icon(Icons.Outlined.Cloud, "Only in Telegram", tint = Apple.colors.secondaryLabel, modifier = Modifier.size(22.dp))
+        DocSync.Wait -> Icon(Icons.Outlined.Schedule, "Waiting to upload", tint = Color(0xFFFF9F0A), modifier = Modifier.size(21.dp))
+        DocSync.Fail -> Icon(Icons.Rounded.Error, "Upload failed", tint = Red, modifier = Modifier.size(21.dp))
+        DocSync.Up, DocSync.Down -> Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            if (state == DocSync.Up) CircularProgressIndicator(progress = { p.coerceIn(0.02f, 1f) }, Modifier.size(22.dp), color = TgBlue, strokeWidth = 2.2.dp, trackColor = Color(0xFFE3E3E8))
+            else CircularProgressIndicator(Modifier.size(22.dp), color = TgBlue, strokeWidth = 2.2.dp, trackColor = Color(0xFFE3E3E8))
+            Icon(if (state == DocSync.Up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, null, tint = TgBlue, modifier = Modifier.size(12.dp))
+        }
+    }
+}
+
+/** Dark strip on a folder: "N only in Telegram · Download all". Hidden when nothing is cloud-only. */
+@Composable
+fun CloudOnlyStrip(docs: List<com.vault.docs.data.Doc>) {
+    val on by Sync.on.collectAsStateWithLifecycle()
+    val remote by Sync.remote.collectAsStateWithLifecycle()
+    val down by Sync.downloading.collectAsStateWithLifecycle()
+    val tick by com.vault.docs.data.Vault.localTick.collectAsStateWithLifecycle()
+    if (!on) return
+    val cloud = remember(docs, remote, tick) { docs.filter { it.blob in remote && !com.vault.docs.data.Vault.hasLocal(it.blob) } }
+    if (cloud.isEmpty()) return
+    val busy = cloud.any { it.blob in down }
+    Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF1A1C22), Color(0xFF2B2F3A)))).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.CloudDownload, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text("${cloud.size} only in Telegram", color = Color.White, style = Apple.type.subheadline.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+            Text("${fmtSize(cloud.sumOf { it.size })} · download to use offline", color = Color(0xFFA8ACB8), style = Apple.type.caption1)
+        }
+        Box(Modifier.clip(RoundedCornerShape(99.dp)).background(Color.White).clickable(enabled = !busy) { Sync.downloadAll(cloud) }.padding(horizontal = 13.dp, vertical = 8.dp)) {
+            Text(if (busy) "Downloading…" else "Download all", color = Color(0xFF111111), style = Apple.type.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+        }
     }
 }
 
@@ -208,4 +278,20 @@ fun RestoreScreen(onBack: () -> Unit, onRestored: () -> Unit) {
             }
         }
     }
+}
+
+/** "12 of 14 backed up" plus a Download-all row when some files are only in Telegram. */
+@Composable
+private fun BackupCount() {
+    val d by com.vault.docs.data.Vault.data.collectAsStateWithLifecycle()
+    val remote by Sync.remote.collectAsStateWithLifecycle()
+    val down by Sync.downloading.collectAsStateWithLifecycle()
+    val tick by com.vault.docs.data.Vault.localTick.collectAsStateWithLifecycle()
+    val docs = d.docs.filter { it.blob.isNotEmpty() }
+    val backed = docs.count { it.blob in remote }
+    val cloud = remember(docs, remote, tick) { docs.filter { it.blob in remote && !com.vault.docs.data.Vault.hasLocal(it.blob) } }
+    Cell("$backed of ${docs.size} backed up", if (backed == docs.size) "Every document is in Telegram" else "${docs.size - backed} waiting to upload",
+        icon = Icons.Rounded.CheckCircle, iconColor = Color(0xFF34C759))
+    if (cloud.isNotEmpty()) Cell(if (cloud.any { it.blob in down }) "Downloading…" else "Download all to this phone", "${cloud.size} only in Telegram · ${fmtSize(cloud.sumOf { it.size })}",
+        icon = Icons.Rounded.CloudDownload, iconColor = TgBlue) { Sync.downloadAll(cloud) }
 }

@@ -177,8 +177,23 @@ private fun RowScope.Stat(label: String, value: String) {
 @Composable
 fun DocRow(doc: Doc, color: Color, divider: Boolean, sub: String = docSub(doc), onClick: () -> Unit) {
     val due = dueLabel(doc)
-    Cell(doc.name, sub, icon = docGlyph(doc), iconColor = color, tinted = true, divider = divider, chevron = due == null,
-        trail = due?.let { { Pill(it) } }, onClick = onClick)
+    val (state, p) = docSync(doc)
+    val note = when (state) {
+        DocSync.Up -> "Uploading ${(p * 100).toInt()}%"
+        DocSync.Cloud -> "In Telegram"
+        DocSync.Down -> "Downloading"
+        DocSync.Wait -> "Waiting to upload"
+        DocSync.Fail -> "Upload failed"
+        else -> null
+    }
+    Cell(doc.name, note?.let { "$sub · $it" } ?: sub, icon = docGlyph(doc), iconColor = color, tinted = true, divider = divider, chevron = false,
+        titleColor = if (state == DocSync.Cloud) Apple.colors.secondaryLabel else Apple.colors.label,
+        trail = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                due?.let { Pill(it); Spacer(Modifier.width(8.dp)) }
+                SyncMark(state, p)
+            }
+        }, onClick = onClick)
 }
 
 @Composable
@@ -195,6 +210,7 @@ fun FolderScreen(nav: Nav, id: String) {
             }
         }
         Spacer(Modifier.height(18.dp))
+        CloudOnlyStrip(docs)
         if (docs.isEmpty()) Empty(glyph(f.icon), "Nothing here yet", "Tap + to add a PDF or photo to ${f.name}.")
         else Group { docs.forEachIndexed { i, doc -> DocRow(doc, Color(f.color), i > 0) { nav.go(Route.DocR(doc.id)) } } }
         BottomSpace()
