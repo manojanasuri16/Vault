@@ -68,5 +68,6 @@ dependencies {
     implementation(libs.fragment.ktx)
     implementation(libs.kotlinx.serialization.json)
     implementation("com.github.tdlibx:td:1.8.56")
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     testImplementation(libs.junit)
 }

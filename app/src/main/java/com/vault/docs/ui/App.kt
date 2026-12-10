@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Folder
@@ -103,6 +104,19 @@ private fun Main(act: FragmentActivity) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) nav.go(Route.EditDoc(null, uri, pickFolder.value))
     }
+    val scanner = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        val uri = com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pdf?.uri
+        if (uri != null) nav.go(Route.EditDoc(null, uri, pickFolder.value))
+    }
+    val scan: (String?) -> Unit = { f ->
+        pickFolder.value = f
+        val opts = com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(false).setResultFormats(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+            .setScannerMode(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL).build()
+        com.google.mlkit.vision.documentscanner.GmsDocumentScanning.getClient(opts).getStartScanIntent(act)
+            .addOnSuccessListener { scanner.launch(androidx.activity.result.IntentSenderRequest.Builder(it).build()) }
+            .addOnFailureListener { android.widget.Toast.makeText(act, "Scanner unavailable: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+    }
     val add: (String?) -> Unit = { pickFolder.value = it; picker.launch(arrayOf("application/pdf", "image/*")) }
 
     Box(Modifier.fillMaxSize().background(Apple.colors.groupedBackground)) {
@@ -131,7 +145,7 @@ private fun Main(act: FragmentActivity) {
         if ((top is Route.Home && top.tab != Tab.Settings) || top is Route.FolderR) {
             val folderId = (top as? Route.FolderR)?.id
             Fab(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = if (top is Route.Home) 76.dp else 20.dp),
-                onDoc = { add(folderId) },
+                onDoc = { add(folderId) }, onScan = { scan(folderId) },
                 onNote = { nav.go(Route.NoteR(Vault.addNote(folderId ?: "other").id)) })
         }
     }
@@ -154,7 +168,7 @@ private fun TabBar(sel: Tab, modifier: Modifier, onTab: (Tab) -> Unit) {
 }
 
 @Composable
-private fun Fab(modifier: Modifier, onDoc: () -> Unit, onNote: () -> Unit) {
+private fun Fab(modifier: Modifier, onDoc: () -> Unit, onScan: () -> Unit, onNote: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Box(Modifier.size(56.dp).shadow(8.dp, CircleShape).clip(CircleShape).background(Apple.colors.accent).clickable { open = true }, contentAlignment = Alignment.Center) {
@@ -163,6 +177,8 @@ private fun Fab(modifier: Modifier, onDoc: () -> Unit, onNote: () -> Unit) {
         androidx.compose.material3.DropdownMenu(open, { open = false }, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), containerColor = Apple.colors.cell) {
             androidx.compose.material3.DropdownMenuItem({ Text("Add document", style = Apple.type.body) }, { open = false; onDoc() },
                 leadingIcon = { Icon(Icons.Rounded.NoteAdd, null, tint = Apple.colors.accent) })
+            androidx.compose.material3.DropdownMenuItem({ Text("Scan document", style = Apple.type.body) }, { open = false; onScan() },
+                leadingIcon = { Icon(Icons.Rounded.DocumentScanner, null, tint = Apple.colors.accent) })
             androidx.compose.material3.DropdownMenuItem({ Text("New note", style = Apple.type.body) }, { open = false; onNote() },
                 leadingIcon = { Icon(Icons.Rounded.StickyNote2, null, tint = NoteYellow) })
         }

@@ -155,7 +155,7 @@ fun EditDocScreen(nav: Nav, r: Route.EditDoc, act: FragmentActivity) {
         r.uri?.let { uri ->
             val cr = act.contentResolver
             val name = cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-            Triple(name?.substringBeforeLast('.') ?: "", cr.getType(uri) ?: "", uri)
+            Triple(name?.substringBeforeLast('.') ?: "", cr.getType(uri) ?: if (uri.path.orEmpty().endsWith(".pdf")) "application/pdf" else "", uri)
         }
     }
     var name by remember { mutableStateOf(old?.name ?: picked?.first ?: "") }

@@ -9,6 +9,8 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.vault.docs.data.Vault
 import com.vault.docs.sync.Sync
 import com.vault.docs.ui.Root
@@ -26,6 +28,15 @@ class MainActivity : FragmentActivity() {
         Sync.init(this)
         Vault.onChange = { Sync.schedule() }
         ProcessLifecycleOwner.get().lifecycle.addObserver(AutoLock)
+        // Keep the expiry alarms in step with the vault while it is open.
+        lifecycleScope.launch {
+            Vault.data.collect { d -> if (Vault.unlocked.value) {
+                com.vault.docs.data.Reminders.sync(this@MainActivity, d.docs)
+                if (d.docs.any { it.expiry.isNotBlank() } && android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+            } }
+        }
         setContent { VaultTheme(Appearance(mode = "light", color = "green")) { Root(this) } }
     }
 }

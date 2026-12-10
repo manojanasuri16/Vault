@@ -150,6 +150,14 @@ fun VaultScreen(nav: Nav) {
             Text(if (due.isEmpty()) "Nothing expires in the next 6 months" else due.take(2).joinToString(" · ") { "${it.name}, ${dueLabel(it)}" },
                 color = Color(0xFFA9AAB2), style = Apple.type.subheadline, maxLines = 1)
         }
+        val soon = due.filter { (daysLeft(it) ?: 999) <= 60 }
+        if (soon.isNotEmpty()) {
+            Section("Expiring soon")
+            Group { soon.take(3).forEachIndexed { i, doc ->
+                Cell(doc.name, fmtDate(doc.expiry), icon = glyph(d.folder(doc.folderId)?.icon ?: ""), iconColor = Color(d.folder(doc.folderId)?.color ?: 0xFF8E8E93),
+                    divider = i > 0, trail = { dueLabel(doc)?.let { Pill(it) } }) { nav.go(Route.DocR(doc.id)) }
+            } }
+        }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Stat("Documents", "${d.docs.size}"); Stat("On Wallet", "${d.docs.count { it.onWallet }}"); Stat("Folders", "${d.folders.size}")
         }
