@@ -1,0 +1,149 @@
+package com.vault.docs.data
+
+import android.content.Context
+import android.util.Base64
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.UUID
+
+@Serializable
+private data class KeyFile(val salt: String, val iterations: Int, val wrapped: String)
+
+/**
+ * The vault: the sealed index (folders + document records) and the sealed files in [BlobStore].
+ * Locked = no key in memory. Every change writes the index straight away.
+ */
+object Vault {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private lateinit var dir: File
+    private lateinit var store: BlobStore
+    private var key: ByteArray? = null
+
+    private val _data = MutableStateFlow(VaultData())
+    val data: StateFlow<VaultData> = _data
+    private val _unlocked = MutableStateFlow(false)
+    val unlocked: StateFlow<Boolean> = _unlocked
+
+    fun init(ctx: Context) {
+        if (::dir.isInitialized) return
+        dir = ctx.filesDir
+        store = LocalBlobStore(File(dir, "blobs"))
+    }
+
+    private val keyFile get() = File(dir, "key.json")
+    private val indexFile get() = File(dir, "index.bin")
+    val isSetUp get() = keyFile.exists()
+
+    fun create(password: CharArray) {
+        val dataKey = Crypto.random(32)
+        writeKeyFile(password, dataKey)
+        key = dataKey
+        _data.value = VaultData()
+        saveIndex()
+        _unlocked.value = true
+    }
+
+    private fun writeKeyFile(password: CharArray, dataKey: ByteArray) {
+        val salt = Crypto.random(16)
+        val kek = Crypto.deriveKey(password, salt)
+        val kf = KeyFile(b64(salt), Crypto.ITERATIONS, b64(Crypto.seal(kek, dataKey)))
+        val tmp = File(dir, "key.json.tmp"); tmp.writeText(json.encodeToString(KeyFile.serializer(), kf)); tmp.renameTo(keyFile)
+    }
+
+    /** False when the password is wrong. Slow (key derivation): call off the main thread. */
+    fun unlock(password: CharArray): Boolean {
+        val kf = json.decodeFromString(KeyFile.serializer(), keyFile.readText())
+        val kek = Crypto.deriveKey(password, unb64(kf.salt), kf.iterations)
+        val dataKey = runCatching { Crypto.open(kek, unb64(kf.wrapped)) }.getOrNull() ?: return false
+        key = dataKey
+        _data.value = if (indexFile.exists()) json.decodeFromString(VaultData.serializer(), String(Crypto.open(dataKey, indexFile.readBytes()))) else VaultData()
+        _unlocked.value = true
+        return true
+    }
+
+    /** Unlock with a data key recovered some other way (fingerprint). False if it doesn't open the index. */
+    fun unlockWithKey(dataKey: ByteArray): Boolean {
+        val d = runCatching { if (indexFile.exists()) json.decodeFromString(VaultData.serializer(), String(Crypto.open(dataKey, indexFile.readBytes()))) else VaultData() }.getOrNull() ?: return false
+        key = dataKey; _data.value = d; _unlocked.value = true
+        return true
+    }
+
+    /** The data key, for wrapping with the fingerprint key. Null when locked. */
+    fun dataKey(): ByteArray? = key?.copyOf()
+
+    fun changePassword(old: CharArray, new: CharArray): Boolean {
+        val k = key ?: return false
+        val kf = json.decodeFromString(KeyFile.serializer(), keyFile.readText())
+        runCatching { Crypto.open(Crypto.deriveKey(old, unb64(kf.salt), kf.iterations), unb64(kf.wrapped)) }.getOrNull() ?: return false
+        writeKeyFile(new, k)
+        return true
+    }
+
+    fun lock() {
+        key?.fill(0); key = null
+        _data.value = VaultData(emptyList(), emptyList())
+        _unlocked.value = false
+    }
+
+    private fun saveIndex() {
+        val k = key ?: return
+        val bytes = Crypto.seal(k, json.encodeToString(VaultData.serializer(), _data.value).toByteArray())
+        val tmp = File(dir, "index.bin.tmp"); tmp.writeBytes(bytes); tmp.renameTo(indexFile)
+    }
+
+    private fun edit(f: (VaultData) -> VaultData) { _data.value = f(_data.value); saveIndex() }
+
+    // ---- folders ----
+    fun saveFolder(folder: Folder) = edit { d ->
+        if (d.folders.any { it.id == folder.id }) d.copy(folders = d.folders.map { if (it.id == folder.id) folder else it })
+        else d.copy(folders = d.folders.filter { !it.fixed } + folder + d.folders.filter { it.fixed })
+    }
+
+    fun moveFolder(id: String, by: Int) = edit { d ->
+        val l = d.folders.toMutableList(); val i = l.indexOfFirst { it.id == id }; val j = i + by
+        if (i < 0 || j !in l.indices) d else { l.add(j, l.removeAt(i)); d.copy(folders = l) }
+    }
+
+    /** [moveTo] null deletes the folder's documents too. */
+    fun deleteFolder(id: String, moveTo: String?) {
+        val d = _data.value
+        if (d.folders.firstOrNull { it.id == id }?.fixed != false) return
+        if (moveTo == null) d.docs.filter { it.folderId == id }.forEach { store.delete(it.blob) }
+        edit {
+            it.copy(
+                folders = it.folders.filter { f -> f.id != id },
+                docs = if (moveTo == null) it.docs.filter { x -> x.folderId != id } else it.docs.map { x -> if (x.folderId == id) x.copy(folderId = moveTo) else x },
+            )
+        }
+    }
+
+    // ---- documents ----
+    fun addDoc(doc: Doc, bytes: ByteArray): Doc {
+        val k = key ?: error("locked")
+        val blob = "b" + UUID.randomUUID().toString().replace("-", "")
+        store.put(blob, Crypto.seal(k, bytes))
+        val d = doc.copy(id = newId(), blob = blob, size = bytes.size.toLong(), added = System.currentTimeMillis())
+        edit { it.copy(docs = it.docs + d) }
+        return d
+    }
+
+    fun saveDoc(doc: Doc) = edit { d -> d.copy(docs = d.docs.map { if (it.id == doc.id) doc else it }) }
+
+    fun deleteDoc(id: String) {
+        _data.value.docs.firstOrNull { it.id == id }?.let { store.delete(it.blob) }
+        edit { d -> d.copy(docs = d.docs.filter { it.id != id }) }
+    }
+
+    fun readDoc(doc: Doc): ByteArray? {
+        val k = key ?: return null
+        return store.get(doc.blob)?.let { runCatching { Crypto.open(k, it) }.getOrNull() }
+    }
+
+    fun newId() = UUID.randomUUID().toString().take(8)
+
+    private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
+    private fun unb64(s: String) = Base64.decode(s, Base64.NO_WRAP)
+}

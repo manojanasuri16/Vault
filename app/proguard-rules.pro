@@ -1,0 +1,4 @@
+-keepattributes *Annotation*, InnerClasses
+-keep,includedescriptorclasses class com.vault.docs.**$$serializer { *; }
+-keepclassmembers class com.vault.docs.** { *** Companion; }
+-keepclasseswithmembers class com.vault.docs.** { kotlinx.serialization.KSerializer serializer(...); }
