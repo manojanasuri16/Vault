@@ -45,8 +45,8 @@ fun fmtDate(iso: String): String? = runCatching { LocalDate.parse(iso).format(DA
 fun expiryText(d: Doc): String? = fmtDate(d.expiry)?.let { if ((daysLeft(d) ?: 0) < 0) "Expired $it" else "Valid till $it" }
 
 fun isPdf(d: Doc) = d.mime.contains("pdf")
-fun docGlyph(d: Doc): ImageVector = if (isPdf(d)) Icons.Rounded.PictureAsPdf else Icons.Rounded.Image
-fun docSub(d: Doc) = expiryText(d) ?: d.number.takeIf { it.isNotBlank() }?.let(::mask) ?: listOf(if (isPdf(d)) "PDF" else "Image", fmtSize(d.size)).joinToString(" · ")
+fun docGlyph(d: Doc): ImageVector = if (isPdf(d)) Icons.Rounded.PictureAsPdf else if (d.mime.startsWith("image/")) Icons.Rounded.Image else Icons.Rounded.Description
+fun docSub(d: Doc) = expiryText(d) ?: d.number.takeIf { it.isNotBlank() }?.let(::mask) ?: listOf(if (isPdf(d)) "PDF" else if (d.mime.startsWith("image/")) "Image" else extOf(d.mime).uppercase(), fmtSize(d.size)).joinToString(" · ")
 
 @Composable
 fun vaultData(): VaultData = Vault.data.collectAsStateWithLifecycle().value
@@ -66,14 +66,7 @@ fun WalletScreen(nav: Nav) {
         LargeTitle("Wallet", if (cards.isEmpty()) null else "${plural(cards.size, "card")} · tap to open")
         if (cards.isEmpty()) {
             Empty(Icons.Rounded.Style, "No cards yet", "Open a document and turn on Show on Wallet to keep it here.")
-        } else Column(Modifier.padding(horizontal = 16.dp)) {
-            // Stacked like Balance's Cards screen: each card overlaps the one above, the last one shows in full.
-            cards.forEachIndexed { i, doc ->
-                val f = d.folder(doc.folderId)
-                WalletCard(doc, f, Modifier.offset(y = (-58 * i).dp), full = i == cards.lastIndex) { nav.go(Route.DocR(doc.id)) }
-            }
-            Spacer(Modifier.height((-58 * (cards.size - 1)).coerceAtMost(0).dp))
-        }
+        } else WalletShuffle(nav, d, cards)
         Section("Folders")
         FolderTiles(d) { nav.go(Route.FolderR(it)) }
         BottomSpace()
@@ -278,9 +271,21 @@ fun SettingsScreen(nav: Nav, act: FragmentActivity) {
             })
             Cell("Change vault password", icon = Icons.Rounded.Password, iconColor = Color(0xFF8E8E93), divider = Bio.available(act), chevron = true) { changing = true }
             Cell("New recovery key", if (Vault.hasRecovery) "Replaces your old key" else "Not set up yet", icon = Icons.Rounded.Key, iconColor = Color(0xFF1F8A3B), chevron = true) { nav.go(Route.Recovery) }
+            var lockAfter by remember { mutableStateOf(com.vault.docs.AutoLock.seconds) }
+            var lockMenu by remember { mutableStateOf(false) }
+            Box {
+                Cell("Auto-lock", icon = Icons.Rounded.Timer, iconColor = Color(0xFFFF9500), trail = {
+                    Text(com.vault.docs.AutoLock.CHOICES.first { it.first == lockAfter }.second, color = Apple.colors.secondaryLabel, style = Apple.type.body)
+                }) { lockMenu = true }
+                androidx.compose.material3.DropdownMenu(lockMenu, { lockMenu = false }, Modifier.align(Alignment.CenterEnd)) {
+                    com.vault.docs.AutoLock.CHOICES.forEach { (s, label) ->
+                        androidx.compose.material3.DropdownMenuItem({ Text(label) }, { com.vault.docs.AutoLock.seconds = s; lockAfter = s; lockMenu = false })
+                    }
+                }
+            }
             Cell("Lock now", icon = Icons.Rounded.Lock, iconColor = Color(0xFF101114)) { Vault.lock() }
         }
-        Footnote("Vault locks itself after a minute in the background. Screenshots and the preview in recent apps are blocked.")
+        Footnote("Vault locks when you leave it or the screen turns off. Screenshots and the preview in recent apps are blocked.")
         Section("Folders")
         Group { Cell("Edit folders", "Add, rename, reorder or delete", icon = Icons.Rounded.Folder, iconColor = Color(0xFF007AFF), divider = false, chevron = true) { nav.go(Route.Folders) } }
         Section("About")

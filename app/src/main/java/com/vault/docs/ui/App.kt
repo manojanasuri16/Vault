@@ -59,6 +59,7 @@ sealed interface Route {
     data object Sync : Route
     data class NoteR(val id: String) : Route
     data object Recovery : Route
+    data class ViewR(val id: String) : Route
     data class EditFolder(val id: String?) : Route
     /** New doc from picked file ([uri]) or editing an existing one ([id]). */
     data class EditDoc(val id: String?, val uri: Uri?, val folderId: String?) : Route
@@ -114,10 +115,10 @@ private fun Main(act: FragmentActivity) {
             .setGalleryImportAllowed(false).setResultFormats(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
             .setScannerMode(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL).build()
         com.google.mlkit.vision.documentscanner.GmsDocumentScanning.getClient(opts).getStartScanIntent(act)
-            .addOnSuccessListener { scanner.launch(androidx.activity.result.IntentSenderRequest.Builder(it).build()) }
+            .addOnSuccessListener { com.vault.docs.AutoLock.away(); scanner.launch(androidx.activity.result.IntentSenderRequest.Builder(it).build()) }
             .addOnFailureListener { android.widget.Toast.makeText(act, "Scanner unavailable: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
     }
-    val add: (String?) -> Unit = { pickFolder.value = it; picker.launch(arrayOf("application/pdf", "image/*")) }
+    val add: (String?) -> Unit = { pickFolder.value = it; com.vault.docs.AutoLock.away(); picker.launch(arrayOf("*/*")) }
 
     Box(Modifier.fillMaxSize().background(Apple.colors.groupedBackground)) {
         AnimatedContent(nav.top, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "nav") { r ->
@@ -134,6 +135,7 @@ private fun Main(act: FragmentActivity) {
                     Route.Folders -> FoldersScreen(nav)
                     Route.Sync -> SyncScreen(nav)
                     is Route.NoteR -> NoteScreen(nav, r.id)
+                    is Route.ViewR -> ViewerScreen(nav, r.id)
                     Route.Recovery -> RecoveryKeyScreen(onDone = { nav.back() }, onBack = { nav.back() })
                     is Route.EditFolder -> EditFolderScreen(nav, r.id)
                     is Route.EditDoc -> EditDocScreen(nav, r, act)

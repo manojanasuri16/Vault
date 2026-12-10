@@ -75,7 +75,7 @@ fun RecoveryKeyScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null, onSkip: 
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 BigButton("Copy", Modifier.weight(1f), filled = false) { key?.let { copyKey(ctx, it) } }
                 BigButton("Share…", Modifier.weight(1f), filled = false) {
-                    key?.let { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Vault recovery key: $it"), "Save recovery key")) }
+                    key?.let { com.vault.docs.AutoLock.away(); ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Vault recovery key: $it"), "Save recovery key")) }
                 }
             }
             Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).clip(RoundedCornerShape(10.dp)).clickable { saved = !saved }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {

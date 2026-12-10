@@ -27,6 +27,7 @@ class MainActivity : FragmentActivity() {
         Vault.init(this)
         Sync.init(this)
         Vault.onChange = { Sync.schedule() }
+        AutoLock.prefs = getSharedPreferences("vault", 0)
         ProcessLifecycleOwner.get().lifecycle.addObserver(AutoLock)
         // Keep the expiry alarms in step with the vault while it is open.
         lifecycleScope.launch {
@@ -41,14 +42,28 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-/** Locks the vault once the app has been in the background for a minute, and clears shared copies. */
-private object AutoLock : DefaultLifecycleObserver {
-    private const val AFTER_MS = 60_000L
+/**
+ * Locks the vault when the app leaves the screen (screen off, home, another app), after the delay picked in
+ * Settings (default: at once). Opening a picker, the scanner or a share sheet is allowed 5 minutes away.
+ */
+object AutoLock : DefaultLifecycleObserver {
+    val CHOICES = listOf(0 to "Immediately", 60 to "After 1 minute", 300 to "After 5 minutes")
+    var prefs: android.content.SharedPreferences? = null
+    var seconds: Int
+        get() = prefs?.getInt("lockAfter", 0) ?: 0
+        set(v) { prefs?.edit()?.putInt("lockAfter", v)?.apply() }
     private var leftAt = 0L
-    override fun onStop(owner: LifecycleOwner) { leftAt = SystemClock.elapsedRealtime() }
+    private var awayOk = false
+    /** Call just before opening another app's screen on purpose (file picker, scanner, share, open with). */
+    fun away() { awayOk = true }
+    override fun onStop(owner: LifecycleOwner) {
+        leftAt = SystemClock.elapsedRealtime()
+        if (!awayOk && seconds == 0) Vault.lock()
+    }
     override fun onStart(owner: LifecycleOwner) {
-        if (leftAt != 0L && SystemClock.elapsedRealtime() - leftAt > AFTER_MS) Vault.lock()
-        leftAt = 0L
+        val limit = if (awayOk) maxOf(seconds, 300) else seconds
+        if (leftAt != 0L && SystemClock.elapsedRealtime() - leftAt > limit * 1000L) Vault.lock()
+        leftAt = 0L; awayOk = false
     }
 }
 

@@ -54,7 +54,7 @@ import java.io.File
 
 /** First page (PDF) or the image, decoded in memory only (PDF pages go through a temp file that's deleted at once). */
 private fun preview(ctx: Context, doc: Doc, bytes: ByteArray): Pair<Bitmap?, Int> {
-    if (!doc.mime.contains("pdf")) return BitmapFactory.decodeByteArray(bytes, 0, bytes.size) to 1
+    if (!doc.mime.contains("pdf")) return if (!doc.mime.startsWith("image/")) null to 0 else BitmapFactory.decodeByteArray(bytes, 0, bytes.size) to 1
     val tmp = File(ctx.cacheDir, "pv_${doc.id}.pdf")
     return try {
         tmp.writeBytes(bytes)
@@ -71,7 +71,7 @@ private fun preview(ctx: Context, doc: Doc, bytes: ByteArray): Pair<Bitmap?, Int
     } catch (e: Exception) { null to 0 } finally { tmp.delete() }
 }
 
-private fun ext(doc: Doc) = when { doc.mime.contains("pdf") -> "pdf"; doc.mime.contains("png") -> "png"; else -> "jpg" }
+private fun ext(doc: Doc) = extOf(doc.mime)
 private fun fileName(doc: Doc) = doc.name.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "document" } + "." + ext(doc)
 
 fun copySensitive(ctx: Context, label: String, text: String) {
@@ -106,11 +106,12 @@ fun DocScreen(nav: Nav, id: String, act: FragmentActivity) {
     Page({ TopBar(folder?.name ?: "Back", { nav.back() }, "Edit") { nav.go(Route.EditDoc(id, null, null)) } }) {
         LargeTitle(doc.name)
         if (doc.onWallet) Box(Modifier.padding(horizontal = 16.dp)) { WalletCard(doc, folder, big = true) }
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 160.dp).clip(RoundedCornerShape(16.dp)).background(Apple.colors.cell), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 160.dp).clip(RoundedCornerShape(16.dp)).background(Apple.colors.cell)
+            .clickable(enabled = bytes != null) { if (viewable(doc)) nav.go(Route.ViewR(doc.id)) else bytes?.let { openWith(act, doc, it) } }, contentAlignment = Alignment.Center) {
             img?.let { Image(it.asImageBitmap(), doc.name, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth) }
                 ?: if (missing) Text("Not on this phone. Connect Telegram backup to download it.", color = Apple.colors.secondaryLabel, style = Apple.type.footnote, modifier = Modifier.padding(24.dp))
                 else if (bytes == null) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp, color = Apple.colors.secondaryLabel)
-                else Text("No preview", color = Apple.colors.secondaryLabel)
+                else Text(if (viewable(doc)) "No preview" else "${extOf(doc.mime).uppercase()} file · tap to open", color = Apple.colors.secondaryLabel)
             if (pages > 1) Box(Modifier.align(Alignment.BottomEnd).padding(10.dp)) { Pill("$pages pages", Color.White, Color(0xFF101114)) }
         }
         NoteBox(doc) { nav.go(Route.NoteR(doc.id)) }
@@ -123,7 +124,7 @@ fun DocScreen(nav: Nav, id: String, act: FragmentActivity) {
             })
             expiryText(doc)?.let { Cell(it, "Expiry", divider = div(), trail = dueLabel(doc)?.let { l -> { Pill(l) } }) }
             Cell(folder?.name ?: "Other", "Folder", icon = glyph(folder?.icon ?: "folder"), iconColor = Color(folder?.color ?: 0xFF8E8E93), divider = div())
-            Cell(listOf(if (doc.mime.contains("pdf")) "PDF" else "Image", fmtSize(doc.size)).joinToString(" · "), "File", divider = div())
+            Cell(listOf(if (doc.mime.contains("pdf")) "PDF" else if (doc.mime.startsWith("image/")) "Image" else extOf(doc.mime).uppercase(), fmtSize(doc.size)).joinToString(" · "), "File", divider = div())
             Cell("Show on Wallet", divider = div(), trail = { Toggle(doc.onWallet) { Vault.saveDoc(doc.copy(onWallet = it)) } })
         }
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -131,9 +132,10 @@ fun DocScreen(nav: Nav, id: String, act: FragmentActivity) {
                 val bytes = ready() ?: return@BigButton
                 val f = File(shareDir(act.cacheDir), fileName(doc)).apply { writeBytes(bytes) }
                 val uri = FileProvider.getUriForFile(act, "com.vault.docs.files", f)
+                com.vault.docs.AutoLock.away()
                 act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(doc.mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share ${doc.name}"))
             }
-            BigButton("Save copy", Modifier.weight(1f), filled = false, icon = Icons.Rounded.Download) { if (ready() != null) saver.launch(fileName(doc)) }
+            BigButton("Save copy", Modifier.weight(1f), filled = false, icon = Icons.Rounded.Download) { if (ready() != null) { com.vault.docs.AutoLock.away(); saver.launch(fileName(doc)) } }
         }
         Group { Cell("Delete document", icon = Icons.Rounded.Delete, iconColor = Red, titleColor = Red, divider = false) { deleting = true } }
         BottomSpace()
