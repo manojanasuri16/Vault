@@ -15,12 +15,25 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    signingConfigs {
+        // Release key lives outside the repo (~/.config/vault/release.jks, VAULT_* in ~/.gradle/gradle.properties).
+        // Never change it or the applicationId: phones would refuse updates.
+        val storeFile = providers.gradleProperty("VAULT_STORE_FILE").orNull
+        if (storeFile != null && file(storeFile).exists()) {
+            create("release") {
+                this.storeFile = file(storeFile)
+                storePassword = providers.gradleProperty("VAULT_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("VAULT_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("VAULT_KEY_PASSWORD").get()
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         debug { versionNameSuffix = "-debug" }
     }
