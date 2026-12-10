@@ -45,7 +45,7 @@ fun WalletShuffle(nav: Nav, d: VaultData, cards: List<Doc>) {
     val totalH = if (!picked) Peek * (cards.size - 1) + CardH
         else CardH + Gap + detailsH + Gap + (if (others.isEmpty()) 0.dp else SmallPeek * (others.size - 1) + SmallH)
     val boxH by animateDpAsState(totalH, spec(), label = "stackH")
-    Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(boxH)) {
+    Box(Modifier.fillMaxWidth().height(boxH)) {
         cards.forEachIndexed { i, doc ->
             val isSel = i == selIdx
             val k = others.indexOf(i)
@@ -53,12 +53,12 @@ fun WalletShuffle(nav: Nav, d: VaultData, cards: List<Doc>) {
             val y by animateDpAsState(yT, spec(), label = "y")
             val h by animateDpAsState(if (picked && !isSel) SmallH else CardH, spec(), label = "h")
             WalletCard(doc, d.folder(doc.folderId),
-                Modifier.offset(y = y).height(h).zIndex(if (isSel) 50f else i.toFloat())
+                Modifier.padding(horizontal = 16.dp).offset(y = y).height(h).zIndex(if (isSel) 50f else i.toFloat())
                     .then(if (isSel) Modifier.pointerInput(doc.id) {
                         var dy = 0f
                         detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy > 60f) sel = null }) { _, v -> dy += v }
                     } else Modifier),
-                full = if (picked) isSel else i == cards.lastIndex) { sel = if (isSel) null else doc.id }
+                full = if (picked) isSel else i == cards.lastIndex, strip = picked && !isSel) { sel = if (isSel) null else doc.id }
         }
         if (picked) {
             val doc = cards[selIdx]
@@ -73,7 +73,7 @@ fun WalletShuffle(nav: Nav, d: VaultData, cards: List<Doc>) {
                     Cell(expiryText(doc) ?: "No expiry", "Validity", divider = div(), trail = dueLabel(doc)?.let { l -> { Pill(l) } })
                     if (doc.note.isNotBlank()) Cell(doc.note.lines().first(), "Note", divider = div())
                 }
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     BigButton("View", Modifier.weight(1f), icon = Icons.Rounded.Fullscreen) { nav.go(Route.ViewR(doc.id)) }
                     BigButton("Details", Modifier.weight(1f), filled = false, icon = Icons.Rounded.OpenInNew) { nav.go(Route.DocR(doc.id)) }
                 }

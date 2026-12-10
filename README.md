@@ -15,6 +15,14 @@ An Android app for keeping important documents (IDs, bank and card papers, certi
 
 No ads, no accounts, no tracking.
 
+## Screenshots
+
+| Wallet | Card details | Home | Subfolders |
+|---|---|---|---|
+| <img src="appdrop/screenshots/01-wallet.png" width="200"> | <img src="appdrop/screenshots/02-wallet-card.png" width="200"> | <img src="appdrop/screenshots/03-home.png" width="200"> | <img src="appdrop/screenshots/04-subfolders.png" width="200"> |
+| Document | Viewer | Due | Lock |
+| <img src="appdrop/screenshots/05-document.png" width="200"> | <img src="appdrop/screenshots/06-viewer.png" width="200"> | <img src="appdrop/screenshots/07-due.png" width="200"> | <img src="appdrop/screenshots/08-lock.png" width="200"> |
+
 ## Install
 
 Get it from [AppDrop](https://appdrop-store.vercel.app/apps/vault) (updates itself), or download the latest `Vault-X.Y.Z.apk` from [Releases](../../releases). Android 10 or newer.

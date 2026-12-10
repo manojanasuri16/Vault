@@ -26,6 +26,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         com.vault.docs.appdrop.AppDropUpdater.init(application, "https://appdrop-store.vercel.app", "vault")
         Vault.init(this)
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("demo", false) && !Vault.isSetUp) com.vault.docs.data.DemoSeed.run(this)
         Sync.init(this)
         Vault.onChange = { Sync.schedule() }
         AutoLock.prefs = getSharedPreferences("vault", 0)

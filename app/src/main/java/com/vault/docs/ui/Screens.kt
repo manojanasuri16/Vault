@@ -82,7 +82,7 @@ fun WalletScreen(nav: Nav) {
 
 /** A solid card in a deeper shade of the folder's colour, with a soft sheen and the folder's icon as a watermark. */
 @Composable
-fun WalletCard(doc: Doc, folder: Folder?, modifier: Modifier = Modifier, full: Boolean = true, big: Boolean = false, onClick: () -> Unit = {}) {
+fun WalletCard(doc: Doc, folder: Folder?, modifier: Modifier = Modifier, full: Boolean = true, big: Boolean = false, strip: Boolean = false, onClick: () -> Unit = {}) {
     val base = folder?.color ?: 0xFF101114
     val due = dueLabel(doc)
     val shape = RoundedCornerShape(22.dp)
@@ -96,7 +96,10 @@ fun WalletCard(doc: Doc, folder: Folder?, modifier: Modifier = Modifier, full: B
     ) {
         Icon(glyph(folder?.icon ?: "folder"), null, tint = Color.White.copy(.07f),
             modifier = Modifier.align(Alignment.BottomEnd).offset(x = 26.dp, y = 30.dp).size(150.dp).rotate(-12f))
-        Column(Modifier.padding(20.dp)) {
+        if (strip) Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(glyph(folder?.icon ?: "folder"), null, tint = Color.White.copy(.85f), modifier = Modifier.size(16.dp))
+            Text(doc.name, color = Color.White, style = Apple.type.headline, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        } else Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(glyph(folder?.icon ?: "folder"), null, tint = Color.White.copy(.85f), modifier = Modifier.size(16.dp))
                 Text((folder?.name ?: "Other").uppercase(), color = Color.White.copy(.7f), style = Apple.type.caption2.copy(fontWeight = FontWeight.SemiBold),
@@ -104,7 +107,7 @@ fun WalletCard(doc: Doc, folder: Folder?, modifier: Modifier = Modifier, full: B
             }
             Text(doc.name, color = Color.White, style = Apple.type.title3, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
         }
-        if (due != null) Box(Modifier.align(Alignment.TopEnd).padding(18.dp)) { Pill(due, Color.White, Color(0xFFC93400)) }
+        if (due != null && !strip) Box(Modifier.align(Alignment.TopEnd).padding(18.dp)) { Pill(due, Color.White, Color(0xFFC93400)) }
         if (full || big) Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
             if (doc.number.isNotBlank()) Text(if (big) doc.number else mask(doc.number), color = Color.White, style = Apple.type.headline.copy(fontWeight = FontWeight.Medium),
                 letterSpacing = 2.sp)

@@ -10,5 +10,15 @@
   "repo": "manojanasuri16/Vault",
   "visibility": "public",
   "icon": "appdrop/icon.png",
-  "descriptionFile": "appdrop/description.md"
+  "descriptionFile": "appdrop/description.md",
+  "screenshots": [
+    "appdrop/screenshots/01-wallet.png",
+    "appdrop/screenshots/02-wallet-card.png",
+    "appdrop/screenshots/03-home.png",
+    "appdrop/screenshots/04-subfolders.png",
+    "appdrop/screenshots/05-document.png",
+    "appdrop/screenshots/06-viewer.png",
+    "appdrop/screenshots/07-due.png",
+    "appdrop/screenshots/08-lock.png"
+  ]
 }
