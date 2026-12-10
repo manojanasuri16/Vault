@@ -8,7 +8,8 @@ Vault keeps your important documents (IDs, bank and card papers, certificates, o
 - **Scan documents** with the camera: edge detection, cropping and several pages in one PDF.
 - **Any file type.** PDFs and photos open in a full-screen viewer with pinch-to-zoom. Other files open in an app of your choice.
 - **Notes.** A note on any document, or a note on its own.
-- **Wallet.** Pin IDs and cards as a card stack. Tap one to see the number, copy it, or open the file.
+- **Wallet.** IDs and bank cards drawn like the real thing (chip, network logo, valid thru), each in its own colour. Tap one to swipe through your cards, copy the number, or view the front and back.
+- **Add card.** Card name, credit or debit, number (network detected automatically, or pick it), name on card, valid thru, CVV (shown only after your fingerprint), card colour, and optional front and back photos or a PDF. Cards go to Bank & cards › Cards.
 - **Expiry reminders.** A notification 30 days, 7 days and on the day a passport, licence or card expires, plus an "Expiring soon" list.
 - **Locks itself** as soon as you leave the app (or after 1 or 5 minutes), blocks screenshots, and works with your password manager's autofill.
 
