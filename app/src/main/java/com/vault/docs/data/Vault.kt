@@ -180,7 +180,7 @@ object Vault {
     fun deleteFolder(id: String, moveTo: String?) {
         val d = _data.value
         if (d.folders.firstOrNull { it.id == id }?.fixed != false) return
-        if (moveTo == null) d.docs.filter { it.folderId == id }.forEach { store.delete(it.blob) }
+        if (moveTo == null) d.docs.filter { it.folderId == id }.forEach { x -> x.blobs().forEach(store::delete) }
         val up = d.folders.first { it.id == id }.parent
         edit {
             it.copy(
@@ -211,13 +211,29 @@ object Vault {
     fun saveDoc(doc: Doc) = edit { d -> d.copy(docs = d.docs.map { if (it.id == doc.id) doc else it }) }
 
     fun deleteDoc(id: String) {
-        _data.value.docs.firstOrNull { it.id == id }?.let { store.delete(it.blob); localTick.value++ }
+        _data.value.docs.firstOrNull { it.id == id }?.let { it.blobs().forEach(store::delete); localTick.value++ }
         edit { d -> d.copy(docs = d.docs.filter { it.id != id }) }
     }
 
     fun readDoc(doc: Doc): ByteArray? {
         val k = key ?: return null
         return store.get(doc.blob)?.let { runCatching { Crypto.open(k, it) }.getOrNull() }
+    }
+
+    /** Seals [bytes] into a new stored file and returns its key. */
+    fun putBlob(bytes: ByteArray): String {
+        val k = key ?: error("locked")
+        val blob = "b" + UUID.randomUUID().toString().replace("-", "")
+        store.put(blob, Crypto.seal(k, bytes)); localTick.value++
+        return blob
+    }
+    fun dropBlob(blob: String) { store.delete(blob); localTick.value++ }
+
+    /** Adds or replaces a card. */
+    fun saveCard(doc: Doc): Doc {
+        val d = if (doc.id.isEmpty()) doc.copy(id = newId(), added = System.currentTimeMillis()) else doc
+        edit { v -> if (v.docs.any { it.id == d.id }) v.copy(docs = v.docs.map { if (it.id == d.id) d else it }) else v.copy(docs = v.docs + d) }
+        return d
     }
 
     fun newId() = UUID.randomUUID().toString().take(8)

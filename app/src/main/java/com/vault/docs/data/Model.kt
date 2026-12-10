@@ -31,7 +31,11 @@ data class Doc(
     val blob: String = "",
     /** Free text kept with the document (or the whole content of a note). Encrypted in the index. */
     val note: String = "",
-    /** "file" or "note" (a text-only item with no file). */
+    /** Extra files: a card's front and back photos and an optional PDF. */
+    val files: List<Attachment> = emptyList(),
+    /** Set for kind "card". */
+    val card: CardInfo? = null,
+    /** "file", "note" (text only) or "card" (a bank card, files optional). */
     val kind: String = "file",
 )
 
@@ -58,3 +62,21 @@ val FOLDER_COLORS = listOf(
 fun mask(n: String): String = if (n.length <= 4) n else "•••• " + n.takeLast(4)
 
 val Doc.isNote get() = kind == "note"
+val Doc.isCard get() = kind == "card"
+/** Every stored file this item owns. */
+fun Doc.blobs(): List<String> = listOfNotNull(blob.takeIf { it.isNotEmpty() }) + files.map { it.blob }
+
+@Serializable
+data class Attachment(val blob: String, val mime: String, val size: Long = 0, val label: String = "")
+
+@Serializable
+data class CardInfo(
+    val type: String = "Credit",
+    val network: String = "",
+    /** True once the user picked the network; otherwise it follows the number. */
+    val networkSet: Boolean = false,
+    val holder: String = "",
+    val cvv: String = "",
+    /** 0 = automatic colour. */
+    val color: Long = 0,
+)

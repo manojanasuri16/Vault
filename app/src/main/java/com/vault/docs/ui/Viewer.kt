@@ -107,10 +107,12 @@ private fun openPages(ctx: Context, doc: Doc, bytes: ByteArray): Pages? {
 
 /** Full-screen, black, pinch / double-tap zoom, pages stacked top to bottom. */
 @Composable
-fun ViewerScreen(nav: Nav, id: String) {
+fun ViewerScreen(nav: Nav, id: String, file: Int = -1) {
     val ctx = LocalContext.current
     val d = vaultData()
-    val doc = d.docs.firstOrNull { it.id == id } ?: return LaunchedEffect(Unit) { nav.back() }
+    val base = d.docs.firstOrNull { it.id == id } ?: return LaunchedEffect(Unit) { nav.back() }
+    // A card's photo or PDF is shown like a document of its own.
+    val doc = base.files.getOrNull(file)?.let { f -> base.copy(blob = f.blob, mime = f.mime, name = "${base.name} · ${f.label}") } ?: base
     BackHandler { nav.back() }
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     var pages by remember { mutableStateOf<Pages?>(null) }

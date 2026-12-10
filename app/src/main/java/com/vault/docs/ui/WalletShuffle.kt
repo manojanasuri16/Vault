@@ -41,6 +41,7 @@ import com.vault.docs.data.Folder
 import com.vault.docs.data.Vault
 import com.vault.docs.data.VaultData
 import com.vault.docs.data.mask
+import com.vault.docs.data.isCard
 import com.vault.docs.shareDir
 import com.vault.docs.ui.theme.Apple
 import kotlinx.coroutines.Dispatchers
@@ -50,17 +51,22 @@ import java.io.File
 
 private val digits = { d: Doc -> d.number.filter { it.isDigit() } }
 /** A payment card: 13-19 digits, or kept in a bank/card folder with a long number. */
-private fun isPaymentCard(d: Doc, f: Folder?) = digits(d).length in 13..19 && (f?.icon in setOf("bank", "card") || d.number.count { it.isDigit() } == d.number.count { !it.isWhitespace() })
+private fun isPaymentCard(d: Doc, f: Folder?) = d.kind == "card" || digits(d).length in 13..19 && (f?.icon in setOf("bank", "card") || d.number.count { it.isDigit() } == d.number.count { !it.isWhitespace() })
 
-private fun network(d: Doc): String? {
-    val n = digits(d)
-    return when {
-        n.startsWith("4") -> "VISA"
-        n.take(2).toIntOrNull() in 51..55 || n.take(4).toIntOrNull() in 2221..2720 -> "mastercard"
-        n.startsWith("34") || n.startsWith("37") -> "AMEX"
-        n.startsWith("60") || n.startsWith("65") || n.startsWith("81") || n.startsWith("82") || n.startsWith("508") -> "RuPay"
-        else -> null
+private fun network(d: Doc): String? = (d.card?.network?.takeIf { it.isNotEmpty() } ?: detectNetwork(d.number)).takeIf { it.isNotEmpty() }
+
+private fun d0(d: Doc) = d.card
+
+@Composable
+private fun NetworkMark(n: String) = when (n) {
+    "Mastercard" -> Row {
+        Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0xFFEB001B)))
+        Box(Modifier.offset(x = (-10).dp).size(26.dp).clip(CircleShape).background(Color(0xFFF79E1B).copy(.92f)))
     }
+    "Visa" -> Text("VISA", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+    "American Express" -> Text("AMEX", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
+        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFF2E77BB)).padding(horizontal = 5.dp, vertical = 2.dp))
+    else -> Text(n, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, maxLines = 1)
 }
 
 private fun grouped(n: String) = n.filter { it.isDigit() }.chunked(4).joinToString("  ")
@@ -85,7 +91,7 @@ fun RealCard(doc: Doc, folder: Folder?, modifier: Modifier = Modifier, reveal: B
         Column(Modifier.fillMaxSize().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(glyph(folder?.icon ?: "folder"), null, tint = Color.White.copy(.85f), modifier = Modifier.size(15.dp))
-                Text((folder?.name ?: "Other").uppercase(), color = Color.White.copy(.75f), style = Apple.type.caption2.copy(fontWeight = FontWeight.Bold),
+                Text((d0(doc)?.type ?: folder?.name ?: "Other").uppercase(), color = Color.White.copy(.75f), style = Apple.type.caption2.copy(fontWeight = FontWeight.Bold),
                     letterSpacing = 1.2.sp, modifier = Modifier.padding(start = 6.dp).weight(1f), maxLines = 1)
                 if (top4 && doc.number.isNotBlank()) Text("•••• " + doc.number.filter { !it.isWhitespace() }.takeLast(4), color = Color.White.copy(.85f), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
                 else dueLabel(doc)?.let { Pill(it, Color.White, Color(0xFFC93400)) }
@@ -99,12 +105,11 @@ fun RealCard(doc: Doc, folder: Folder?, modifier: Modifier = Modifier, reveal: B
                     when { reveal -> if (pay) grouped(doc.number) else doc.number; pay -> maskedCard(doc.number); else -> mask(doc.number) },
                     color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 18.sp, letterSpacing = 1.5.sp, maxLines = 1)
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
-                    Text(if (pay) thru(doc)?.let { "VALID THRU  $it" } ?: "" else expiryText(doc) ?: "",
-                        color = Color.White.copy(.75f), style = Apple.type.caption1, modifier = Modifier.weight(1f))
-                    network(doc)?.takeIf { pay }?.let {
-                        Text(it, color = Color.White, fontSize = if (it == "VISA") 20.sp else 15.sp, fontWeight = FontWeight.ExtraBold,
-                            fontStyle = if (it == "VISA") androidx.compose.ui.text.font.FontStyle.Italic else null)
+                    Column(Modifier.weight(1f)) {
+                        d0(doc)?.holder?.takeIf { it.isNotBlank() }?.let { Text(it.uppercase(), color = Color.White.copy(.9f), fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.2.sp, maxLines = 1) }
+                        Text(if (pay) thru(doc)?.let { "VALID THRU  $it" } ?: "" else expiryText(doc) ?: "", color = Color.White.copy(.75f), style = Apple.type.caption1)
                     }
+                    network(doc)?.takeIf { pay }?.let { NetworkMark(it) }
                 }
             }
         }
@@ -115,7 +120,7 @@ private const val PEEK = 72
 
 /** Distinct card colours, picked by position so neighbours never match. */
 val CARD_COLORS = listOf(0xFF2F6FD6, 0xFFE0603A, 0xFF2FA35A, 0xFF7A5AF0, 0xFFD6336C, 0xFF16808A, 0xFFB7791F, 0xFF364A7A)
-fun walletColor(d: VaultData, doc: Doc) = CARD_COLORS[d.docs.filter { it.onWallet }.indexOfFirst { it.id == doc.id }.coerceAtLeast(0) % CARD_COLORS.size]
+fun walletColor(d: VaultData, doc: Doc): Long = doc.card?.color?.takeIf { it != 0L } ?: CARD_COLORS[d.docs.filter { it.onWallet }.indexOfFirst { it.id == doc.id }.coerceAtLeast(0) % CARD_COLORS.size]
 
 /** The stack: every card's top edge (name and last 4), the last one in full. Tapping opens the sheet. */
 @Composable
@@ -125,7 +130,7 @@ fun WalletShuffle(nav: Nav, d: VaultData, cards: List<Doc>) {
         cards.forEachIndexed { i, doc ->
             val f = d.folder(doc.folderId)
             Box(Modifier.zIndex(i.toFloat()).then(if (i < cards.lastIndex) Modifier.height(PEEK.dp) else Modifier)) {
-                RealCard(doc, f, Modifier.wrapContentHeight(Alignment.Top, unbounded = true), color = CARD_COLORS[i % CARD_COLORS.size], top4 = i < cards.lastIndex) { open = i }
+                RealCard(doc, f, Modifier.wrapContentHeight(Alignment.Top, unbounded = true), color = walletColor(d, doc), top4 = i < cards.lastIndex) { open = i }
             }
         }
     }
@@ -143,7 +148,7 @@ private fun WalletSheet(nav: Nav, d: VaultData, cards: List<Doc>, start: Int, on
     val doc = cards[pager.currentPage]
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Apple.colors.groupedBackground) {
         HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 24.dp), pageSpacing = 12.dp) { p ->
-            RealCard(cards[p], d.folder(cards[p].folderId), color = CARD_COLORS[p % CARD_COLORS.size], reveal = reveal && p == pager.currentPage) { if (cards[p].number.isNotBlank()) reveal = !reveal }
+            RealCard(cards[p], d.folder(cards[p].folderId), color = walletColor(d, cards[p]), reveal = reveal && p == pager.currentPage) { if (cards[p].number.isNotBlank()) reveal = !reveal }
         }
         if (cards.size > 1) Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) {
             repeat(cards.size) { i ->
@@ -162,14 +167,30 @@ private fun WalletSheet(nav: Nav, d: VaultData, cards: List<Doc>, start: Int, on
                     Text("Copy", color = Apple.colors.accent, style = Apple.type.headline, modifier = Modifier.clickable { copySensitive(ctx, doc.name, doc.number) }.padding(6.dp))
                 }
             })
-            Cell(expiryText(doc) ?: "No expiry date", "Validity", divider = div(), trail = dueLabel(doc)?.let { l -> { Pill(l) } })
+            if (doc.isCard) {
+                var cvv by remember(doc.id) { mutableStateOf(false) }
+                doc.card?.holder?.takeIf { it.isNotBlank() }?.let { Cell(it, "Name on card", divider = div()) }
+                Cell(cardThru(doc.expiry).ifEmpty { "Not set" }, "Valid thru", divider = div(), trail = dueLabel(doc)?.let { l -> { Pill(l) } })
+                doc.card?.cvv?.takeIf { it.isNotBlank() }?.let { c ->
+                    Cell(if (cvv) c else "•••", "CVV", divider = div(), trail = {
+                        Text(if (cvv) "Hide" else "Show", color = Apple.colors.accent, style = Apple.type.headline, modifier = Modifier.clickable {
+                            if (cvv) cvv = false else (ctx as? androidx.fragment.app.FragmentActivity)?.let { a -> com.vault.docs.data.Bio.confirm(a, "Show CVV") { cvv = true } }
+                        }.padding(6.dp))
+                    })
+                }
+            } else Cell(expiryText(doc) ?: "No expiry date", "Validity", divider = div(), trail = dueLabel(doc)?.let { l -> { Pill(l) } })
             Cell(d.path(doc.folderId).ifEmpty { "Other" }, "Folder", divider = div())
             if (doc.note.isNotBlank()) Cell(doc.note.lines().first(), "Note", divider = div())
         }
         Row(Modifier.padding(16.dp).navigationBarsPadding(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BigButton("View", Modifier.weight(1f), icon = Icons.Rounded.Fullscreen) { onClose(); nav.go(Route.ViewR(doc.id)) }
-            BigButton("Share", Modifier.weight(1f), filled = false, icon = Icons.Rounded.IosShare) { scope.launch { share(ctx, doc) } }
-            BigButton("Details", Modifier.weight(1f), filled = false, icon = Icons.Rounded.OpenInNew) { onClose(); nav.go(Route.DocR(doc.id)) }
+            val file = if (doc.isCard) doc.files.firstOrNull() else null
+            if (!doc.isCard || file != null) {
+                BigButton("View", Modifier.weight(1f), icon = Icons.Rounded.Fullscreen) { onClose(); nav.go(Route.ViewR(doc.id, if (file != null) 0 else -1)) }
+                BigButton("Share", Modifier.weight(1f), filled = false, icon = Icons.Rounded.IosShare) {
+                    scope.launch { share(ctx, if (file != null) doc.copy(blob = file.blob, mime = file.mime) else doc) }
+                }
+            }
+            BigButton(if (doc.isCard) "Edit" else "Details", Modifier.weight(1f), filled = false, icon = Icons.Rounded.OpenInNew) { onClose(); nav.go(Route.DocR(doc.id)) }
         }
     }
 }

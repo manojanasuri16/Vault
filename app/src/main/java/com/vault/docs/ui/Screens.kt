@@ -45,8 +45,8 @@ fun fmtDate(iso: String): String? = runCatching { LocalDate.parse(iso).format(DA
 fun expiryText(d: Doc): String? = fmtDate(d.expiry)?.let { if ((daysLeft(d) ?: 0) < 0) "Expired $it" else "Valid till $it" }
 
 fun isPdf(d: Doc) = d.mime.contains("pdf")
-fun docGlyph(d: Doc): ImageVector = if (isPdf(d)) Icons.Rounded.PictureAsPdf else if (d.mime.startsWith("image/")) Icons.Rounded.Image else Icons.Rounded.Description
-fun docSub(d: Doc) = expiryText(d) ?: d.number.takeIf { it.isNotBlank() }?.let(::mask) ?: listOf(if (isPdf(d)) "PDF" else if (d.mime.startsWith("image/")) "Image" else extOf(d.mime).uppercase(), fmtSize(d.size)).joinToString(" · ")
+fun docGlyph(d: Doc): ImageVector = if (d.kind == "card") Icons.Rounded.CreditCard else if (isPdf(d)) Icons.Rounded.PictureAsPdf else if (d.mime.startsWith("image/")) Icons.Rounded.Image else Icons.Rounded.Description
+fun docSub(d: Doc) = if (d.kind == "card") listOfNotNull(d.card?.type, d.card?.network?.takeIf { it.isNotEmpty() }, d.number.filter { it.isDigit() }.takeLast(4).takeIf { it.isNotEmpty() }?.let { "•••• $it" }).joinToString(" · ") else expiryText(d) ?: d.number.takeIf { it.isNotBlank() }?.let(::mask) ?: listOf(if (isPdf(d)) "PDF" else if (d.mime.startsWith("image/")) "Image" else extOf(d.mime).uppercase(), fmtSize(d.size)).joinToString(" · ")
 
 @Composable
 fun vaultData(): VaultData = Vault.data.collectAsStateWithLifecycle().value

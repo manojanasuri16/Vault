@@ -86,6 +86,7 @@ fun DocScreen(nav: Nav, id: String, act: FragmentActivity) {
     val d = vaultData()
     val doc = d.docs.firstOrNull { it.id == id } ?: return LaunchedEffect(Unit) { nav.back() }
     if (doc.isNote) { NoteScreen(nav, id); return }
+    if (doc.kind == "card") { CardEditScreen(nav, id, null, act); return }
     val folder = d.folders.firstOrNull { it.id == doc.folderId }
     var img by remember(doc.blob) { mutableStateOf<Bitmap?>(null) }
     var pages by remember(doc.blob) { mutableIntStateOf(0) }

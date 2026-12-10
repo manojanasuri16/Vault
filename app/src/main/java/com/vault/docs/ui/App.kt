@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.StickyNote2
@@ -60,7 +61,8 @@ sealed interface Route {
     data object Sync : Route
     data class NoteR(val id: String) : Route
     data object Recovery : Route
-    data class ViewR(val id: String) : Route
+    data class ViewR(val id: String, val file: Int = -1) : Route
+    data class EditCard(val id: String?, val folderId: String? = null) : Route
     data class EditFolder(val id: String?, val parent: String = "") : Route
     /** New doc from picked file ([uri]) or editing an existing one ([id]). */
     data class EditDoc(val id: String?, val uri: Uri?, val folderId: String?) : Route
@@ -136,7 +138,8 @@ private fun Main(act: FragmentActivity) {
                     Route.Folders -> FoldersScreen(nav)
                     Route.Sync -> SyncScreen(nav)
                     is Route.NoteR -> NoteScreen(nav, r.id)
-                    is Route.ViewR -> ViewerScreen(nav, r.id)
+                    is Route.ViewR -> ViewerScreen(nav, r.id, r.file)
+                    is Route.EditCard -> CardEditScreen(nav, r.id, r.folderId, act)
                     Route.Recovery -> RecoveryKeyScreen(onDone = { nav.back() }, onBack = { nav.back() })
                     is Route.EditFolder -> EditFolderScreen(nav, r.id, r.parent)
                     is Route.EditDoc -> EditDocScreen(nav, r, act)
@@ -148,7 +151,7 @@ private fun Main(act: FragmentActivity) {
         if ((top is Route.Home && top.tab != Tab.Settings) || top is Route.FolderR) {
             val folderId = (top as? Route.FolderR)?.id
             Fab(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = if (top is Route.Home) 76.dp else 20.dp),
-                onDoc = { add(folderId) }, onScan = { scan(folderId) },
+                onDoc = { add(folderId) }, onScan = { scan(folderId) }, onCard = { nav.go(Route.EditCard(null, folderId ?: "bank")) },
                 onFolder = folderId?.let { p -> { nav.go(Route.EditFolder(null, p)) } },
                 onNote = { nav.go(Route.NoteR(Vault.addNote(folderId ?: "other").id)) })
         }
@@ -172,7 +175,7 @@ private fun TabBar(sel: Tab, modifier: Modifier, onTab: (Tab) -> Unit) {
 }
 
 @Composable
-private fun Fab(modifier: Modifier, onDoc: () -> Unit, onScan: () -> Unit, onFolder: (() -> Unit)?, onNote: () -> Unit) {
+private fun Fab(modifier: Modifier, onDoc: () -> Unit, onScan: () -> Unit, onFolder: (() -> Unit)?, onNote: () -> Unit, onCard: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Box(Modifier.size(56.dp).shadow(8.dp, CircleShape).clip(CircleShape).background(Apple.colors.accent).clickable { open = true }, contentAlignment = Alignment.Center) {
@@ -181,6 +184,8 @@ private fun Fab(modifier: Modifier, onDoc: () -> Unit, onScan: () -> Unit, onFol
         androidx.compose.material3.DropdownMenu(open, { open = false }, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), containerColor = Apple.colors.cell) {
             androidx.compose.material3.DropdownMenuItem({ Text("Add document", style = Apple.type.body) }, { open = false; onDoc() },
                 leadingIcon = { Icon(Icons.Rounded.NoteAdd, null, tint = Apple.colors.accent) })
+            androidx.compose.material3.DropdownMenuItem({ Text("Add card", style = Apple.type.body) }, { open = false; onCard() },
+                leadingIcon = { Icon(Icons.Rounded.CreditCard, null, tint = Apple.colors.accent) })
             androidx.compose.material3.DropdownMenuItem({ Text("Scan document", style = Apple.type.body) }, { open = false; onScan() },
                 leadingIcon = { Icon(Icons.Rounded.DocumentScanner, null, tint = Apple.colors.accent) })
             androidx.compose.material3.DropdownMenuItem({ Text("New note", style = Apple.type.body) }, { open = false; onNote() },

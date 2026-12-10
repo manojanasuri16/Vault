@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import android.content.Context
 import com.vault.docs.data.Vault
+import com.vault.docs.data.blobs
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -110,7 +111,7 @@ object Sync {
             }
 
             // 2. document files not yet on Telegram
-            val want = docs.map { it.blob }.filter { it.isNotEmpty() }.toSet()
+            val want = docs.flatMap { it.blobs() }.toSet()
             val missing = want - s.blobs.keys
             var remote: Map<String, Long>? = null
             missing.forEachIndexed { i, b ->

@@ -49,6 +49,16 @@ object Bio {
         }).authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
+    /** A plain check (fingerprint or screen lock) before showing something secret, like a CVV. Without either, it just allows it. */
+    fun confirm(act: FragmentActivity, title: String, onOk: () -> Unit) {
+        val auth = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (BiometricManager.from(act).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) { onOk(); return }
+        val info = BiometricPrompt.PromptInfo.Builder().setTitle(title).setAllowedAuthenticators(auth).build()
+        BiometricPrompt(act, ContextCompat.getMainExecutor(act), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = onOk()
+        }).authenticate(info)
+    }
+
     /** Turn on: asks for a fingerprint, then stores the wrapped data key. */
     fun enable(act: FragmentActivity, done: (Boolean) -> Unit) {
         val dataKey = Vault.dataKey() ?: return done(false)
