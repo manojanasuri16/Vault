@@ -1,85 +1,75 @@
 package com.vault.docs.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.vault.docs.data.Folder
 import com.vault.docs.data.VaultData
-import com.vault.docs.data.isNote
 import com.vault.docs.ui.theme.Apple
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Subfolders as colour cards: "FOLDERS · n" with See all, a swipeable row whose next card peeks in at the edge,
- * and a grid of every one when See all is on.
- */
+/** Subfolders as a 3-column grid of folders with fanned papers and a count badge. Every folder visible, no swipe. */
 @Composable
 fun SubfolderCards(nav: Nav, d: VaultData, subs: List<Folder>) {
-    var all by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("FOLDERS · ${subs.size}", style = Apple.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = Apple.colors.secondaryLabel, modifier = Modifier.weight(1f))
-        if (subs.size > 2) Text(if (all) "Show less" else "See all ›", style = Apple.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = Apple.colors.accent,
-            modifier = Modifier.clickable { all = !all }.padding(4.dp))
-    }
-    if (all) Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        subs.chunked(2).forEach { row ->
+    Text("FOLDERS · ${subs.size}", style = Apple.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = Apple.colors.secondaryLabel,
+        modifier = Modifier.padding(start = 32.dp, end = 20.dp, bottom = 10.dp))
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        subs.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { f -> FolderCard(d, f, Modifier.weight(1f)) { nav.go(Route.FolderR(f.id)) } }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                row.forEach { f -> FolderIcon(d, f, Modifier.weight(1f)) { nav.go(Route.FolderR(f.id)) } }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-    } else {
-        // ~1.6 cards per screen width, so the next one always peeks in.
-        val w: Dp = ((LocalConfiguration.current.screenWidthDp - 32) / if (subs.size == 1) 1f else 1.6f).dp
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(subs, key = { it.id }) { f -> FolderCard(d, f, Modifier.width(w)) { nav.go(Route.FolderR(f.id)) } }
-        }
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(16.dp))
 }
 
 @Composable
-private fun FolderCard(d: VaultData, f: Folder, modifier: Modifier, onClick: () -> Unit) {
-    val inside = d.docs.filter { it.folderId == f.id }.sortedByDescending { it.added }
+private fun FolderIcon(d: VaultData, f: Folder, modifier: Modifier, onClick: () -> Unit) {
     val n = d.count(f.id)
-    val kids = d.children(f.id).size
-    val sub = listOfNotNull(if (n == 1) "1 file" else "$n files", if (kids > 0) (if (kids == 1) "1 folder" else "$kids folders") else null,
-        inside.firstOrNull()?.let { SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(Date(it.added)) }).joinToString(" · ")
-    Box(modifier.height(136.dp).clip(RoundedCornerShape(22.dp))
-        .background(Brush.linearGradient(listOf(cardColor(f.color, .05f), cardColor(f.color, .35f)))).clickable(onClick = onClick)) {
-        Icon(glyph(f.icon), null, tint = Color.White.copy(.13f), modifier = Modifier.align(Alignment.BottomEnd).offset(x = 22.dp, y = 26.dp).size(110.dp).rotate(-12f))
-        Column(Modifier.padding(14.dp)) {
-            Text(sub, color = Color.White.copy(.85f), style = Apple.type.caption1, maxLines = 1)
-            Text(f.name, color = Color.White, style = Apple.type.headline, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
-            Spacer(Modifier.weight(1f))
-            // Little white "papers" for the newest files.
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                inside.take(3).forEach { doc ->
-                    Box(Modifier.size(34.dp, 40.dp).clip(RoundedCornerShape(6.dp)).background(Color.White.copy(.9f)), contentAlignment = Alignment.Center) {
-                        Icon(if (doc.isNote) Icons.Rounded.StickyNote2 else docGlyph(doc), null, tint = cardColor(f.color, .2f), modifier = Modifier.size(18.dp))
-                    }
-                }
+    val last = d.docs.filter { it.folderId == f.id }.maxOfOrNull { it.added }
+    Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(84.dp, 68.dp)) {
+            val back = cardColor(f.color, .45f)
+            // Back panel with its tab.
+            Box(Modifier.offset(y = 0.dp).size(34.dp, 16.dp).clip(RoundedCornerShape(topStart = 7.dp, topEnd = 9.dp)).background(back))
+            Box(Modifier.fillMaxSize().padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).background(back))
+            // Three fanned papers.
+            listOf(-9f to -8, 0f to 0, 7f to 8).forEach { (deg, dx) ->
+                Box(Modifier.align(Alignment.TopCenter).offset(x = dx.dp, y = 6.dp).rotate(deg).size(46.dp, 40.dp)
+                    .shadow(1.dp, RoundedCornerShape(4.dp)).background(Color.White, RoundedCornerShape(4.dp)))
             }
+            // Glossy front.
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(9.dp))
+                .background(Brush.verticalGradient(listOf(lerp(Color(f.color), Color.White, .15f), cardColor(f.color, .08f)))))
+            // Count badge.
+            Text("$n", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 2.dp)
+                    .border(2.dp, Apple.colors.groupedBackground, RoundedCornerShape(50))
+                    .background(Color(0xFF111111), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 1.dp))
         }
+        Text(f.name, style = Apple.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = Apple.colors.label, maxLines = 1,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+        if (last != null) Text(SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(Date(last)),
+            style = Apple.type.caption2, color = Apple.colors.secondaryLabel, maxLines = 1)
     }
 }

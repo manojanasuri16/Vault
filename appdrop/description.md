@@ -4,7 +4,7 @@ Vault keeps your important documents (IDs, bank and card papers, certificates, o
 - **Encrypted on the phone.** Every file, note and the document list are sealed with AES-256-GCM, unlocked by your vault password or fingerprint.
 - **Recovery key.** A 24-character key that opens your vault if you forget the password. Nobody else, not even the app's maker, can reset it.
 - **Telegram backup and restore.** Encrypted copies go to a private channel in your own Telegram account. A new phone can restore everything from there. Shows what's backed up, uploading, or only in the cloud.
-- **Folders and subfolders.** Five to start with (IDs, Bank & cards, Education, Work, Other), nested as deep as you like (for example Work › Bosch › Payslips), shown as colour cards.
+- **Folders and subfolders.** Five to start with (IDs, Bank & cards, Education, Work, Other), nested as deep as you like (for example Work › Bosch › Payslips), shown as colour folders with a file count, all visible at once.
 - **Scan documents** with the camera: edge detection, cropping and several pages in one PDF.
 - **Any file type.** PDFs and photos open in a full-screen viewer with pinch-to-zoom. Other files open in an app of your choice.
 - **Notes.** A note on any document, or a note on its own.
