@@ -185,7 +185,7 @@ private fun WalletSheet(nav: Nav, d: VaultData, cards: List<Doc>, start: Int, on
         Row(Modifier.padding(16.dp).navigationBarsPadding(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val file = if (doc.isCard) doc.files.firstOrNull() else null
             if (!doc.isCard || file != null) {
-                BigButton("View", Modifier.weight(1f), icon = Icons.Rounded.Fullscreen) { onClose(); nav.go(Route.ViewR(doc.id, if (file != null) 0 else -1)) }
+                BigButton("View", Modifier.weight(1f), icon = Icons.Rounded.Fullscreen) { onClose(); nav.go(Route.ViewR(doc.id, if (file == null) -1 else if (doc.files.any { it.mime.startsWith("image/") }) -2 else 0)) }
                 BigButton("Share", Modifier.weight(1f), filled = false, icon = Icons.Rounded.IosShare) {
                     scope.launch { share(ctx, if (file != null) doc.copy(blob = file.blob, mime = file.mime) else doc) }
                 }

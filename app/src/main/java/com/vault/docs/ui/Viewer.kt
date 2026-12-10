@@ -73,16 +73,23 @@ fun openWith(ctx: Context, doc: Doc, bytes: ByteArray) {
 /** Pages of a PDF (or the one image), rendered on demand. */
 private class Pages(val sizes: List<IntSize>, val render: suspend (Int, Int) -> Bitmap?, val close: () -> Unit)
 
+private fun decodeImage(bytes: ByteArray): Bitmap? {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+    if (o.outWidth <= 0) return null
+    var sample = 1
+    while (o.outWidth / sample > 4096 || o.outHeight / sample > 4096) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+}
+
+/** Several images (a card's front and back) as pages, top to bottom. */
+private fun imagePages(list: List<ByteArray>): Pages? {
+    val bmps = list.mapNotNull(::decodeImage).ifEmpty { return null }
+    return Pages(bmps.map { IntSize(it.width, it.height) }, { i, _ -> bmps[i] }, { })
+}
+
 private fun openPages(ctx: Context, doc: Doc, bytes: ByteArray): Pages? {
-    if (isImageMime(doc.mime)) {
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        if (o.outWidth <= 0) return null
-        var sample = 1
-        while (o.outWidth / sample > 4096 || o.outHeight / sample > 4096) sample *= 2
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        return Pages(listOf(IntSize(bmp.width, bmp.height)), { _, _ -> bmp }, { })
-    }
+    if (isImageMime(doc.mime)) return imagePages(listOf(bytes))
     if (!isPdfMime(doc.mime)) return null
     // PdfRenderer needs a seekable file: a temp copy in the share folder, deleted on close and on lock.
     val tmp = File(shareDir(ctx.cacheDir), "view_${doc.id}.pdf").apply { writeBytes(bytes) }
@@ -112,12 +119,21 @@ fun ViewerScreen(nav: Nav, id: String, file: Int = -1) {
     val d = vaultData()
     val base = d.docs.firstOrNull { it.id == id } ?: return LaunchedEffect(Unit) { nav.back() }
     // A card's photo or PDF is shown like a document of its own.
-    val doc = base.files.getOrNull(file)?.let { f -> base.copy(blob = f.blob, mime = f.mime, name = "${base.name} · ${f.label}") } ?: base
+    val doc = base.files.getOrNull(if (file == -2) 0 else file)?.let { f -> base.copy(blob = f.blob, mime = f.mime, name = "${base.name} · ${f.label}") } ?: base
     BackHandler { nav.back() }
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     var pages by remember { mutableStateOf<Pages?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(doc.blob) {
+        // file -2: every photo of a card (front, then back) on one screen.
+        val photos = if (file == -2) base.files.filter { isImageMime(it.mime) }.sortedBy { if (it.label == "Front") 0 else 1 } else emptyList()
+        if (photos.isNotEmpty()) {
+            val all = withContext(Dispatchers.IO) { photos.mapNotNull { f -> Vault.load(base.copy(blob = f.blob)) { com.vault.docs.sync.Sync.fetch(it) } } }
+            bytes = all.firstOrNull()
+            pages = withContext(Dispatchers.IO) { imagePages(all) }
+            if (pages == null) failed = true
+            return@LaunchedEffect
+        }
         val b = withContext(Dispatchers.IO) { Vault.load(doc) { com.vault.docs.sync.Sync.fetch(it) } }
         if (b == null) { failed = true; return@LaunchedEffect }
         bytes = b

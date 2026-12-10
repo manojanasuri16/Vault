@@ -104,6 +104,7 @@ fun Root(act: FragmentActivity) {
 private fun Main(act: FragmentActivity) {
     val nav = remember { Nav() }
     BackHandler(nav.stack.size > 1) { nav.back() }
+    LaunchedEffect(Unit) { Vault.tidyCards() }
     val pickFolder = remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) nav.go(Route.EditDoc(null, uri, pickFolder.value))
@@ -151,7 +152,7 @@ private fun Main(act: FragmentActivity) {
         if ((top is Route.Home && top.tab != Tab.Settings) || top is Route.FolderR) {
             val folderId = (top as? Route.FolderR)?.id
             Fab(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = if (top is Route.Home) 76.dp else 20.dp),
-                onDoc = { add(folderId) }, onScan = { scan(folderId) }, onCard = { nav.go(Route.EditCard(null, folderId ?: "bank")) },
+                onDoc = { add(folderId) }, onScan = { scan(folderId) }, onCard = { nav.go(Route.EditCard(null, folderId?.takeIf { it != "bank" } ?: Vault.cardsFolder())) },
                 onFolder = folderId?.let { p -> { nav.go(Route.EditFolder(null, p)) } },
                 onNote = { nav.go(Route.NoteR(Vault.addNote(folderId ?: "other").id)) })
         }

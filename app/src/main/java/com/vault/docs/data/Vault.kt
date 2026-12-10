@@ -229,6 +229,22 @@ object Vault {
     }
     fun dropBlob(blob: String) { store.delete(blob); localTick.value++ }
 
+    /** Bank & cards › Cards, created when first needed. Returns its id. */
+    fun cardsFolder(): String {
+        val d = _data.value
+        d.folders.firstOrNull { it.id == "cards" }?.let { return it.id }
+        val parent = d.folders.firstOrNull { it.id == "bank" }?.id ?: ""
+        saveFolder(Folder("cards", "Cards", 0xFF5856D6, "card", parent = parent))
+        return "cards"
+    }
+
+    /** Cards still sitting directly in Bank & cards move into its Cards folder. */
+    fun tidyCards() {
+        if (_data.value.docs.none { it.kind == "card" && it.folderId == "bank" }) return
+        val f = cardsFolder()
+        edit { d -> d.copy(docs = d.docs.map { if (it.kind == "card" && it.folderId == "bank") it.copy(folderId = f) else it }) }
+    }
+
     /** Adds or replaces a card. */
     fun saveCard(doc: Doc): Doc {
         val d = if (doc.id.isEmpty()) doc.copy(id = newId(), added = System.currentTimeMillis()) else doc
