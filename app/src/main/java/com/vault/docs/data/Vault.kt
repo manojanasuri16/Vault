@@ -181,9 +181,11 @@ object Vault {
         val d = _data.value
         if (d.folders.firstOrNull { it.id == id }?.fixed != false) return
         if (moveTo == null) d.docs.filter { it.folderId == id }.forEach { store.delete(it.blob) }
+        val up = d.folders.first { it.id == id }.parent
         edit {
             it.copy(
-                folders = it.folders.filter { f -> f.id != id },
+                // Its subfolders move up a level rather than vanish.
+                folders = it.folders.filter { f -> f.id != id }.map { f -> if (f.parent == id) f.copy(parent = up) else f },
                 docs = if (moveTo == null) it.docs.filter { x -> x.folderId != id } else it.docs.map { x -> if (x.folderId == id) x.copy(folderId = moveTo) else x },
             )
         }

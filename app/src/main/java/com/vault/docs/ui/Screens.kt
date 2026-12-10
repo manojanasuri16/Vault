@@ -52,7 +52,14 @@ fun docSub(d: Doc) = expiryText(d) ?: d.number.takeIf { it.isNotBlank() }?.let(:
 fun vaultData(): VaultData = Vault.data.collectAsStateWithLifecycle().value
 
 fun VaultData.folder(id: String) = folders.firstOrNull { it.id == id }
-fun VaultData.count(id: String) = docs.count { it.folderId == id }
+/** Documents in the folder and every subfolder under it. */
+fun VaultData.count(id: String): Int = docs.count { it.folderId == id } + folders.filter { it.parent == id }.sumOf { count(it.id) }
+val VaultData.topFolders get() = folders.filter { it.parent.isEmpty() || folders.none { f -> f.id == it.parent } }
+fun VaultData.children(id: String) = folders.filter { it.parent == id }
+/** "Work › Bosch › Payslips". */
+fun VaultData.path(id: String): String = folder(id)?.let { f -> if (f.parent.isEmpty() || folder(f.parent) == null) f.name else path(f.parent) + " › " + f.name } ?: ""
+/** The folder and everything below it. */
+fun VaultData.subtree(id: String): Set<String> = setOf(id) + children(id).flatMap { subtree(it.id) }
 fun plural(n: Int, one: String) = "$n $one${if (n == 1) "" else "s"}"
 
 // ---------------- Wallet ----------------
@@ -109,7 +116,7 @@ fun WalletCard(doc: Doc, folder: Folder?, modifier: Modifier = Modifier, full: B
 @Composable
 fun FolderTiles(d: VaultData, onOpen: (String) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        d.folders.chunked(3).forEach { row ->
+        d.topFolders.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { f ->
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Apple.colors.cell).clickable { onOpen(f.id) }.padding(14.dp)) {
@@ -156,7 +163,7 @@ fun VaultScreen(nav: Nav) {
         }
         Section("Folders")
         Group {
-            d.folders.forEachIndexed { i, f ->
+            d.topFolders.forEachIndexed { i, f ->
                 Cell(f.name, icon = glyph(f.icon), iconColor = Color(f.color), divider = i > 0, chevron = true,
                     trail = { Text("${d.count(f.id)}", color = Apple.colors.secondaryLabel, style = Apple.type.body) }) { nav.go(Route.FolderR(f.id)) }
             }
@@ -208,22 +215,26 @@ fun FolderScreen(nav: Nav, id: String) {
     val all = d.docs.filter { it.folderId == id }
     val notes = all.filter { it.isNote }.sortedByDescending { it.added }
     val docs = all.filter { !it.isNote }.sortedByDescending { it.added }
-    Page({ TopBar("Vault", { nav.back() }, "Edit") { nav.go(Route.EditFolder(id)) } }) {
+    val subs = d.children(id)
+    Page({ TopBar(d.folder(f.parent)?.name ?: "Vault", { nav.back() }, "Edit") { nav.go(Route.EditFolder(id)) } }) {
+        if (f.parent.isNotEmpty()) Text(d.path(f.parent) + " ›", style = Apple.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = Apple.colors.accent,
+            modifier = Modifier.padding(start = 20.dp, bottom = 4.dp))
         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Sq(glyph(f.icon), Color(f.color), 44.dp)
             Column(Modifier.padding(start = 14.dp)) {
                 Text(f.name, style = Apple.type.title1, color = Apple.colors.label)
-                Text(listOfNotNull(plural(docs.size, "document"), if (notes.isNotEmpty()) plural(notes.size, "note") else null, "encrypted").joinToString(" · "), style = Apple.type.subheadline, color = Apple.colors.secondaryLabel)
+                Text(listOfNotNull(if (subs.isNotEmpty()) plural(subs.size, "folder") else null, plural(docs.size, "document"), if (notes.isNotEmpty()) plural(notes.size, "note") else null, "encrypted").joinToString(" · "), style = Apple.type.subheadline, color = Apple.colors.secondaryLabel)
             }
         }
         Spacer(Modifier.height(18.dp))
+        if (subs.isNotEmpty()) SubfolderCards(nav, d, subs)
         CloudOnlyStrip(docs)
         if (notes.isNotEmpty()) {
             Section("Notes")
             Group { notes.forEachIndexed { i, n -> DocRow(n, NoteYellow, i > 0) { nav.go(Route.NoteR(n.id)) } } }
             if (docs.isNotEmpty()) Section("Documents")
         }
-        if (all.isEmpty()) Empty(glyph(f.icon), "Nothing here yet", "Tap + to add a PDF, photo or note to ${f.name}.")
+        if (all.isEmpty() && subs.isEmpty()) Empty(glyph(f.icon), "Nothing here yet", "Tap + to add a PDF, photo or note to ${f.name}.")
         else if (docs.isNotEmpty()) Group { docs.forEachIndexed { i, doc -> DocRow(doc, Color(f.color), i > 0) { nav.go(Route.DocR(doc.id)) } } }
         BottomSpace()
     }

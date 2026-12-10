@@ -190,8 +190,8 @@ fun EditDocScreen(nav: Nav, r: Route.EditDoc, act: FragmentActivity) {
         Footnote("Passports, licences, agreements and cards show up in Due before they expire.")
         Section("Folder")
         Group {
-            d.folders.forEachIndexed { i, f ->
-                Cell(f.name, icon = glyph(f.icon), iconColor = Color(f.color), divider = i > 0,
+            d.folders.sortedBy { d.path(it.id).lowercase() }.forEachIndexed { i, f ->
+                Cell(d.path(f.id), icon = glyph(f.icon), iconColor = Color(f.color), divider = i > 0,
                     trail = { if (f.id == folderId) Icon(Icons.Rounded.Check, null, tint = Apple.colors.accent, modifier = Modifier.size(22.dp)) }) { folderId = f.id }
             }
         }

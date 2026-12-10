@@ -33,7 +33,7 @@ fun FoldersScreen(nav: Nav) {
         LargeTitle("Folders", "Tap to edit · arrows to reorder")
         Group {
             d.folders.forEachIndexed { i, f ->
-                Cell(f.name, if (f.fixed) "Always kept" else d.docs.count { it.folderId == f.id }.let { n -> "$n document${if (n == 1) "" else "s"}" }, icon = glyph(f.icon), iconColor = Color(f.color), divider = i > 0,
+                Cell(d.path(f.id), if (f.fixed) "Always kept" else d.docs.count { it.folderId == f.id }.let { n -> "$n document${if (n == 1) "" else "s"}" }, icon = glyph(f.icon), iconColor = Color(f.color), divider = i > 0,
                     lead = {
                         Box(Modifier.padding(end = 10.dp).size(26.dp).clip(CircleShape).clickable(enabled = !f.fixed) { deleting = f }, contentAlignment = Alignment.Center) {
                             if (!f.fixed) Icon(Icons.Rounded.RemoveCircle, "Delete", tint = Color(0xFFFF3B30), modifier = Modifier.size(24.dp))
@@ -73,9 +73,9 @@ fun DeleteFolderDialog(f: Folder, d: VaultData, onDone: () -> Unit) {
         text = {
             Column {
                 Text("It has $n document${if (n > 1) "s" else ""}. What should happen to ${if (n > 1) "them" else "it"}?")
-                if (choosing) d.folders.filter { it.id != f.id }.forEach { o ->
+                if (choosing) d.folders.filter { it.id !in d.subtree(f.id) }.forEach { o ->
                     Row(Modifier.fillMaxWidth().clickable { Vault.deleteFolder(f.id, o.id); onDone() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Sq(glyph(o.icon), Color(o.color), 28.dp); Text(o.name, style = Apple.type.body, modifier = Modifier.padding(start = 12.dp))
+                        Sq(glyph(o.icon), Color(o.color), 28.dp); Text(d.path(o.id), style = Apple.type.body, modifier = Modifier.padding(start = 12.dp))
                     }
                 }
             }
@@ -92,7 +92,7 @@ fun DeleteFolderDialog(f: Folder, d: VaultData, onDone: () -> Unit) {
 }
 
 @Composable
-fun EditFolderScreen(nav: Nav, id: String?) {
+fun EditFolderScreen(nav: Nav, id: String?, parent: String = "") {
     val d = vaultData()
     val old = id?.let { i -> d.folders.firstOrNull { it.id == i } }
     var name by remember { mutableStateOf(old?.name ?: "") }
@@ -101,9 +101,9 @@ fun EditFolderScreen(nav: Nav, id: String?) {
     var deleting by remember { mutableStateOf(false) }
     Page(ime = true, top = { TopBar("Cancel", { nav.back() }, "Save") {
             if (name.isBlank()) return@TopBar
-            Vault.saveFolder(Folder(old?.id ?: Vault.newId(), name.trim(), color, icon, old?.fixed ?: false)); nav.back()
+            Vault.saveFolder(Folder(old?.id ?: Vault.newId(), name.trim(), color, icon, old?.fixed ?: false, old?.parent ?: parent)); nav.back()
         } }) {
-        LargeTitle(if (old == null) "New folder" else "Edit folder")
+        LargeTitle(if (old == null) "New folder" else "Edit folder", (old?.parent ?: parent).takeIf { it.isNotEmpty() }?.let { "Inside " + d.path(it) })
         Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) { Sq(glyph(icon), Color(color), 72.dp) }
         Section("Name"); Field(name, { name = it }, "e.g. Vehicle, Insurance")
         Section("Colour")

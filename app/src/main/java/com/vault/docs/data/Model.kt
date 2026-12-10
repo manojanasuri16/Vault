@@ -10,6 +10,8 @@ data class Folder(
     val icon: String,
     /** "Other" can't be deleted: documents always have somewhere to go. */
     val fixed: Boolean = false,
+    /** Id of the folder this one sits in; empty for a top-level folder. */
+    val parent: String = "",
 )
 
 @Serializable

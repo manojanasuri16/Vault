@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Event
@@ -60,7 +61,7 @@ sealed interface Route {
     data class NoteR(val id: String) : Route
     data object Recovery : Route
     data class ViewR(val id: String) : Route
-    data class EditFolder(val id: String?) : Route
+    data class EditFolder(val id: String?, val parent: String = "") : Route
     /** New doc from picked file ([uri]) or editing an existing one ([id]). */
     data class EditDoc(val id: String?, val uri: Uri?, val folderId: String?) : Route
 }
@@ -137,7 +138,7 @@ private fun Main(act: FragmentActivity) {
                     is Route.NoteR -> NoteScreen(nav, r.id)
                     is Route.ViewR -> ViewerScreen(nav, r.id)
                     Route.Recovery -> RecoveryKeyScreen(onDone = { nav.back() }, onBack = { nav.back() })
-                    is Route.EditFolder -> EditFolderScreen(nav, r.id)
+                    is Route.EditFolder -> EditFolderScreen(nav, r.id, r.parent)
                     is Route.EditDoc -> EditDocScreen(nav, r, act)
                 }
             }
@@ -148,6 +149,7 @@ private fun Main(act: FragmentActivity) {
             val folderId = (top as? Route.FolderR)?.id
             Fab(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = if (top is Route.Home) 76.dp else 20.dp),
                 onDoc = { add(folderId) }, onScan = { scan(folderId) },
+                onFolder = folderId?.let { p -> { nav.go(Route.EditFolder(null, p)) } },
                 onNote = { nav.go(Route.NoteR(Vault.addNote(folderId ?: "other").id)) })
         }
     }
@@ -170,7 +172,7 @@ private fun TabBar(sel: Tab, modifier: Modifier, onTab: (Tab) -> Unit) {
 }
 
 @Composable
-private fun Fab(modifier: Modifier, onDoc: () -> Unit, onScan: () -> Unit, onNote: () -> Unit) {
+private fun Fab(modifier: Modifier, onDoc: () -> Unit, onScan: () -> Unit, onFolder: (() -> Unit)?, onNote: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Box(Modifier.size(56.dp).shadow(8.dp, CircleShape).clip(CircleShape).background(Apple.colors.accent).clickable { open = true }, contentAlignment = Alignment.Center) {
@@ -183,6 +185,8 @@ private fun Fab(modifier: Modifier, onDoc: () -> Unit, onScan: () -> Unit, onNot
                 leadingIcon = { Icon(Icons.Rounded.DocumentScanner, null, tint = Apple.colors.accent) })
             androidx.compose.material3.DropdownMenuItem({ Text("New note", style = Apple.type.body) }, { open = false; onNote() },
                 leadingIcon = { Icon(Icons.Rounded.StickyNote2, null, tint = NoteYellow) })
+            if (onFolder != null) androidx.compose.material3.DropdownMenuItem({ Text("New folder here", style = Apple.type.body) }, { open = false; onFolder() },
+                leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null, tint = Apple.colors.accent) })
         }
     }
 }
