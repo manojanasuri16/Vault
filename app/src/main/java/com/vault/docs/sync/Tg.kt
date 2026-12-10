@@ -10,6 +10,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.File
@@ -40,9 +42,14 @@ class TgError(val code: Int, message: String) : Exception(message)
  * TDLib keeps its session in filesDir/tdlib, encrypted with a random key that Android Keystore protects.
  */
 object Tg {
-    val configured get() = BuildConfig.TG_API_ID != 0 && BuildConfig.TG_API_HASH.isNotEmpty()
+    private val prefs get() = app.getSharedPreferences("tg", Context.MODE_PRIVATE)
+    /** Optional keys the user entered themselves; null means the ones built into the app. */
+    val customId get() = prefs.getInt("api_id", 0).takeIf { it != 0 }
+    private val apiId get() = customId ?: BuildConfig.TG_API_ID
+    private val apiHash get() = prefs.getString("api_hash", null) ?: BuildConfig.TG_API_HASH
+    val configured get() = apiId != 0 && apiHash.isNotEmpty()
 
-    private val _state = MutableStateFlow<TgState>(if (configured) TgState.LoggedOut else TgState.NotConfigured)
+    private val _state = MutableStateFlow<TgState>(TgState.NotConfigured)
     val state: StateFlow<TgState> = _state
 
     private var client: Client? = null
@@ -52,7 +59,21 @@ object Tg {
     /** Sent messages get a temporary id; the real one arrives in an update. */
     private val sending = ConcurrentHashMap<Long, CompletableDeferred<TdApi.Message>>()
 
-    fun init(ctx: Context) { app = ctx.applicationContext }
+    fun init(ctx: Context) {
+        app = ctx.applicationContext
+        if (configured && client == null) _state.value = TgState.LoggedOut
+    }
+
+    /** Switches to the user's own API keys (or back to built-in with nulls). Only before login: resets the session. */
+    suspend fun useKeys(id: Int?, hash: String?) {
+        client?.let { runCatching { call(TdApi.Close(), 10_000) }; withTimeoutOrNull(10_000) { state.first { it == TgState.LoggedOut } } }
+        client = null
+        File(app.filesDir, "tdlib").deleteRecursively()
+        File(app.cacheDir, "tdlib").deleteRecursively()
+        prefs.edit().apply { if (id == null || hash.isNullOrBlank()) clear() else putInt("api_id", id).putString("api_hash", hash.trim()) }.apply()
+        _state.value = if (configured) TgState.LoggedOut else TgState.NotConfigured
+        start()
+    }
 
     val hasSession get() = File(app.filesDir, "tdlib/db/td.binlog").exists() || File(app.filesDir, "tdlib/db").listFiles()?.isNotEmpty() == true
 
@@ -77,7 +98,7 @@ object Tg {
             is TdApi.AuthorizationStateWaitTdlibParameters -> client?.send(TdApi.SetTdlibParameters(
                 false, File(app.filesDir, "tdlib/db").path, File(app.cacheDir, "tdlib").path, dbKey(),
                 false, false, false, false,
-                BuildConfig.TG_API_ID, BuildConfig.TG_API_HASH, "en", Build.MODEL, Build.VERSION.RELEASE, BuildConfig.VERSION_NAME,
+                apiId, apiHash, "en", Build.MODEL, Build.VERSION.RELEASE, BuildConfig.VERSION_NAME,
             )) {}
             is TdApi.AuthorizationStateWaitPhoneNumber -> _state.value = TgState.WaitPhone
             is TdApi.AuthorizationStateWaitCode -> _state.value = TgState.WaitCode(lastPhone)

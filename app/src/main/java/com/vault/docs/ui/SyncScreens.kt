@@ -134,6 +134,41 @@ fun TelegramLogin(tg: TgState, onReady: () -> Unit) {
         is TgState.Ready -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = TgBlue) }
     }
     err?.let { Text(it, color = Red, style = Apple.type.footnote, modifier = Modifier.padding(horizontal = 32.dp, vertical = 10.dp)) }
+    if (tg == TgState.WaitPhone || tg == TgState.NotConfigured) OwnKeys()
+}
+
+/** Advanced: log in through the user's own api_id / api_hash from my.telegram.org. */
+@Composable
+private fun OwnKeys() {
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var id by remember { mutableStateOf(Tg.customId?.toString() ?: "") }
+    var hash by remember { mutableStateOf("") }
+    Spacer(Modifier.height(28.dp))
+    Section("Advanced")
+    Group {
+        Cell("Use my own API keys", if (Tg.customId != null) "On · api_id ${Tg.customId}" else "Optional · from my.telegram.org",
+            icon = Icons.Rounded.Key, iconColor = Color(0xFF8E8E93), divider = false, chevron = true) { open = true }
+    }
+    if (open) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Your own API keys") },
+        text = {
+            Column {
+                Text("Get them at my.telegram.org → API development tools. Leave empty to use Vault's built-in keys.", style = Apple.type.footnote, color = Apple.colors.secondaryLabel)
+                Spacer(Modifier.height(12.dp))
+                Field(id, { id = it.filter(Char::isDigit) }, "api_id", number = true)
+                Spacer(Modifier.height(8.dp))
+                Field(hash, { hash = it.trim() }, "api_hash")
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+            open = false
+            val n = id.toIntOrNull()
+            scope.launch { Tg.useKeys(n, hash.takeIf { n != null && it.length == 32 }) }
+        }) { Text("Save") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { Text("Cancel") } },
+    )
 }
 
 private fun friendly(m: String?): String = when {
