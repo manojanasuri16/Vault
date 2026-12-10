@@ -12,8 +12,8 @@ android {
         applicationId = "com.vault.docs"
         minSdk = 29
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.4.1"
+        versionCode = 7
+        versionName = "0.5.0"
         // Telegram app credentials (my.telegram.org), from ~/.gradle/gradle.properties. Without them sync is hidden.
         buildConfigField("int", "TG_API_ID", providers.gradleProperty("VAULT_TG_API_ID").orNull ?: "0")
         buildConfigField("String", "TG_API_HASH", "\"" + (providers.gradleProperty("VAULT_TG_API_HASH").orNull ?: "") + "\"")
