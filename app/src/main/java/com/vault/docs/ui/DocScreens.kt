@@ -105,7 +105,7 @@ fun DocScreen(nav: Nav, id: String, act: FragmentActivity) {
     }
     Page({ TopBar(folder?.name ?: "Back", { nav.back() }, "Edit") { nav.go(Route.EditDoc(id, null, null)) } }) {
         LargeTitle(doc.name)
-        if (doc.onWallet) Box(Modifier.padding(horizontal = 16.dp)) { WalletCard(doc, folder, big = true) }
+        if (doc.onWallet) Box(Modifier.padding(horizontal = 16.dp)) { RealCard(doc, folder, reveal = true, color = walletColor(d, doc)) }
         Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 160.dp).clip(RoundedCornerShape(16.dp)).background(Apple.colors.cell)
             .clickable(enabled = bytes != null) { if (viewable(doc)) nav.go(Route.ViewR(doc.id)) else bytes?.let { openWith(act, doc, it) } }, contentAlignment = Alignment.Center) {
             img?.let { Image(it.asImageBitmap(), doc.name, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth) }
