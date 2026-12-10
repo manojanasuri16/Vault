@@ -17,7 +17,7 @@ No ads, no accounts, no tracking.
 
 ## Install
 
-Get it from [AppDrop](https://appdrop-store.vercel.app/app/vault) (updates itself), or download the latest `Vault-X.Y.Z.apk` from [Releases](../../releases). Android 10 or newer.
+Get it from [AppDrop](https://appdrop-store.vercel.app/apps/vault) (updates itself), or download the latest `Vault-X.Y.Z.apk` from [Releases](../../releases). Android 10 or newer.
 
 ## Build
 
