@@ -54,11 +54,12 @@ fun SyncCell(nav: Nav) {
 fun SyncScreen(nav: Nav) {
     val status by Sync.status.collectAsStateWithLifecycle()
     val tg by Tg.state.collectAsStateWithLifecycle()
+    val on by Sync.on.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { Tg.start() }
     Page({ TopBar("Settings", { nav.back() }) }) {
         Header(Icons.Rounded.CloudSync, "Telegram backup", "Your documents are copied, encrypted, to a private channel in your own Telegram account. Use it to restore on a new phone.")
-        if (Sync.enabled && tg is TgState.Ready) {
+        if (on && tg is TgState.Ready) {
             val r = tg as TgState.Ready
             Section("Account")
             Group {
@@ -109,7 +110,7 @@ fun TelegramLogin(tg: TgState, onReady: () -> Unit) {
         TgState.Starting, TgState.LoggedOut -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = TgBlue) }
         TgState.WaitPhone -> {
             Section("Phone number")
-            Field(input, { input = it }, "+91 98765 43210", number = true)
+            Field(input, { input = it }, "+91 98765 43210", phone = true)
             Footnote("The number of your Telegram account, with the country code.")
             Spacer(Modifier.height(16.dp))
             BigButton(if (busy) "Sending code…" else "Send code", Modifier.padding(horizontal = 16.dp), enabled = !busy && input.count { it.isDigit() } >= 8) {
@@ -122,6 +123,10 @@ fun TelegramLogin(tg: TgState, onReady: () -> Unit) {
             Footnote("Telegram sent it to your Telegram app (or by SMS) for ${tg.phone}.")
             Spacer(Modifier.height(16.dp))
             BigButton(if (busy) "Checking…" else "Continue", Modifier.padding(horizontal = 16.dp), enabled = !busy && input.length >= 5) { go { Tg.sendCode(input) } }
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.material3.TextButton(onClick = { go { Tg.restart() } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("Send a new code or change number", color = Apple.colors.accent, style = Apple.type.subheadline)
+            }
         }
         is TgState.WaitPassword -> {
             Section("Two-step verification")
@@ -175,7 +180,7 @@ private fun friendly(m: String?): String = when {
     m == null -> "Something went wrong"
     "PHONE_NUMBER_INVALID" in m -> "That phone number isn't valid"
     "PHONE_CODE_INVALID" in m -> "Wrong code"
-    "PHONE_CODE_EXPIRED" in m -> "The code expired. Go back and send a new one."
+    "PHONE_CODE_EXPIRED" in m -> "The code expired. Tap Send a new code below."
     "PASSWORD_HASH_INVALID" in m -> "Wrong Telegram password"
     "FLOOD_WAIT" in m || "Too Many Requests" in m -> "Too many tries. Wait a while and try again."
     else -> m

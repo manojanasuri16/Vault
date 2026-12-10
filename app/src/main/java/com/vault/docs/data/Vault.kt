@@ -84,9 +84,9 @@ object Vault {
     }
 
     fun lock() {
+        _unlocked.value = false   // first, so sync never sees an emptied list while "unlocked"
         key?.fill(0); key = null
         _data.value = VaultData(emptyList(), emptyList())
-        _unlocked.value = false
     }
 
     private fun saveIndex() {

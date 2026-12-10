@@ -66,11 +66,18 @@ object Tg {
 
     /** Switches to the user's own API keys (or back to built-in with nulls). Only before login: resets the session. */
     suspend fun useKeys(id: Int?, hash: String?) {
+        reset { prefs.edit().apply { if (id == null || hash.isNullOrBlank()) clear() else putInt("api_id", id).putString("api_hash", hash.trim()) }.apply() }
+    }
+
+    /** Drops an unfinished login and starts again from the phone number. */
+    suspend fun restart() = reset {}
+
+    private suspend fun reset(between: () -> Unit) {
         client?.let { runCatching { call(TdApi.Close(), 10_000) }; withTimeoutOrNull(10_000) { state.first { it == TgState.LoggedOut } } }
         client = null
         File(app.filesDir, "tdlib").deleteRecursively()
         File(app.cacheDir, "tdlib").deleteRecursively()
-        prefs.edit().apply { if (id == null || hash.isNullOrBlank()) clear() else putInt("api_id", id).putString("api_hash", hash.trim()) }.apply()
+        between()
         _state.value = if (configured) TgState.LoggedOut else TgState.NotConfigured
         start()
     }

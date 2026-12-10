@@ -1,5 +1,7 @@
 package com.vault.docs.sync
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import android.content.Context
 import com.vault.docs.data.Vault
 import kotlinx.coroutines.*
@@ -55,19 +57,22 @@ object Sync {
         set(v) { val t = File(app.filesDir, "sync.json.tmp"); t.writeText(json.encodeToString(SyncState.serializer(), v)); t.renameTo(stateFile) }
 
     val enabled get() = ::app.isInitialized && stateFile.exists()
+    /** Observable twin of [enabled], for the UI. */
+    val on = MutableStateFlow(false)
 
     fun init(ctx: Context) {
         app = ctx.applicationContext
         Tg.init(app)
+        on.value = enabled
         if (enabled && Tg.configured) Tg.start()
         scope.launch { Tg.state.collect { if (it is TgState.Ready && enabled) schedule(0) } }
     }
 
     /** Turn sync on after logging in: remembers it, then runs. */
-    fun enable() { if (!enabled) st = SyncState(); schedule(0) }
+    fun enable() { if (!enabled) st = SyncState(); on.value = true; schedule(0) }
 
     suspend fun disable() {
-        lock.withLock { stateFile.delete(); Tg.logOut(); _status.value = SyncStatus.Off }
+        lock.withLock { stateFile.delete(); on.value = false; Tg.logOut(); _status.value = SyncStatus.Off }
     }
 
     /** Called after every vault change: waits a moment so a burst of edits makes one sync. */
@@ -79,6 +84,9 @@ object Sync {
 
     private suspend fun run() = lock.withLock {
         if (Tg.state.value !is TgState.Ready || !Vault.unlocked.value) return@withLock
+        // Snapshot the document list now: if the vault locks mid-sync, the live list empties.
+        val docs = Vault.data.value.docs
+        if (!Vault.unlocked.value) return@withLock
         try {
             _status.value = SyncStatus.Working("Connecting")
             val chat = channel()
@@ -94,12 +102,13 @@ object Sync {
             }
 
             // 2. document files not yet on Telegram
-            val want = Vault.data.value.docs.map { it.blob }.filter { it.isNotEmpty() }.toSet()
+            val want = docs.map { it.blob }.filter { it.isNotEmpty() }.toSet()
             val missing = want - s.blobs.keys
+            var remote: Map<String, Long>? = null
             missing.forEachIndexed { i, b ->
                 _status.value = SyncStatus.Working("Uploading ${i + 1} of ${missing.size}")
-                val found = find(chat, b)
-                val id = found?.id ?: run {
+                val known = (remote ?: allBlobs(chat).also { remote = it })[b]
+                val id = known ?: run {
                     val path = Vault.blobPath(b) ?: return@forEachIndexed
                     Tg.sendDocument(chat, path, "Vault file $TAG_BLOB $b").id
                 }
@@ -117,7 +126,7 @@ object Sync {
 
             // 4. files of deleted documents
             val gone = s.blobs.filterKeys { it !in want }
-            if (gone.isNotEmpty()) {
+            if (gone.isNotEmpty() && Vault.unlocked.value) {
                 runCatching { Tg.call(TdApi.DeleteMessages(chat, gone.values.toLongArray(), true)) }
                 s = s.copy(blobs = s.blobs - gone.keys); st = s
             }
@@ -129,12 +138,14 @@ object Sync {
 
     /** A document file that isn't on this phone (restored vault): download it from Telegram. */
     suspend fun fetch(blob: String): ByteArray? = withContext(Dispatchers.IO) {
-        if (!enabled || Tg.state.value !is TgState.Ready) return@withContext null
+        if (!enabled) return@withContext null
+        Tg.start()
+        if (withTimeoutOrNull(30_000) { Tg.state.first { it is TgState.Ready } } == null) { android.util.Log.w("VaultSync", "fetch: Telegram not ready"); return@withContext null }
         runCatching {
             val chat = channel()
             val msg = st.blobs[blob]?.let { id -> runCatching { Tg.call(TdApi.GetMessage(chat, id)) }.getOrNull() } ?: find(chat, blob) ?: return@runCatching null
             File(Tg.download(msg)).readBytes()
-        }.getOrNull()
+        }.also { if (it.getOrNull() == null) android.util.Log.w("VaultSync", "fetch: no message for $blob") }.onFailure { android.util.Log.w("VaultSync", "fetch failed", it) }.getOrNull()
     }
 
     /** New phone: finds the channel and brings back the key file and index. False if there's no backup. */
@@ -146,7 +157,8 @@ object Sync {
             val keyBytes = File(Tg.download(key)).readBytes()
             val indexBytes = index?.let { File(Tg.download(it)).readBytes() }
             Vault.installRestored(keyBytes, indexBytes)
-            st = SyncState(chatId = chat, keyMsg = key.id, keyHash = sha(keyBytes), indexMsg = index?.id ?: 0, indexHash = indexBytes?.let(::sha) ?: "")
+            st = SyncState(chatId = chat, blobs = allBlobs(chat), keyMsg = key.id, keyHash = sha(keyBytes), indexMsg = index?.id ?: 0, indexHash = indexBytes?.let(::sha) ?: "")
+            on.value = true
             true
         }
     }
@@ -173,7 +185,29 @@ object Sync {
         Tg.call(TdApi.SearchChatMessages(chat, null, word, null, 0, 0, 20, TdApi.SearchMessagesFilterDocument())).messages
             .filter { m -> (m.content as? TdApi.MessageDocument)?.caption?.text?.contains(word) == true }
 
-    private suspend fun find(chat: Long, blob: String) = search(chat, blob).firstOrNull()
+    private suspend fun find(chat: Long, blob: String): TdApi.Message? {
+        val all = allBlobs(chat)
+        if (all.isNotEmpty()) st = st.copy(blobs = st.blobs + all)
+        return all[blob]?.let { Tg.call(TdApi.GetMessage(chat, it)) }
+    }
+
+    /** Every blob message in the channel, by blob key (captions are "... vaultblob <key>"). Pages through all of them. */
+    private suspend fun allBlobs(chat: Long): Map<String, Long> {
+        val out = HashMap<String, Long>()
+        var from = 0L
+        while (true) {
+            val page = Tg.call(TdApi.GetChatHistory(chat, from, 0, 100, false)).messages
+            if (page.isEmpty()) break
+            for (m in page) {
+                val cap = (m.content as? TdApi.MessageDocument)?.caption?.text ?: continue
+                val key = cap.substringAfter("$TAG_BLOB ", "").trim()
+                if (key.isNotEmpty()) out.putIfAbsent(key, m.id)
+            }
+            if (page.last().id == from) break
+            from = page.last().id
+        }
+        return out
+    }
 
     private fun temp(name: String, bytes: ByteArray): String =
         File(File(app.cacheDir, "up").apply { mkdirs() }, name).apply { writeBytes(bytes) }.path

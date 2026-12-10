@@ -145,14 +145,14 @@ fun BigButton(text: String, modifier: Modifier = Modifier, filled: Boolean = tru
 
 /** A white rounded text field. */
 @Composable
-fun Field(value: String, onChange: (String) -> Unit, placeholder: String, password: Boolean = false, number: Boolean = false, padded: Boolean = true) {
+fun Field(value: String, onChange: (String) -> Unit, placeholder: String, password: Boolean = false, number: Boolean = false, phone: Boolean = false, padded: Boolean = true) {
     Box(Modifier.then(if (padded) Modifier.padding(horizontal = 16.dp) else Modifier).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Apple.colors.cell).padding(horizontal = 16.dp, vertical = 15.dp)) {
         if (value.isEmpty()) Text(placeholder, style = Apple.type.body, color = Apple.colors.tertiaryLabel)
         BasicTextField(
             value, onChange, singleLine = true, textStyle = Apple.type.body.copy(color = Apple.colors.label),
             cursorBrush = SolidColor(Apple.colors.accent), modifier = Modifier.fillMaxWidth(),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else if (number) KeyboardType.Number else KeyboardType.Text),
+            keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else if (phone) KeyboardType.Phone else if (number) KeyboardType.Number else KeyboardType.Text),
         )
     }
 }
